@@ -10,7 +10,7 @@ from trainkit.config import RunConfig
 from trainkit.distributed import rank
 from trainkit.evaluate import Score, score_rows, score_target, write_report
 from trainkit.records import Split
-from trainkit.runtime import one_line, session
+from trainkit.runtime import described, session
 
 COMPARISON_FILE = "comparison.html"
 
@@ -27,7 +27,7 @@ def compare_targets(
             config = load(target)
             loaded[target] = config, config.task.data.digest(config.task.record_type, split)
         except Exception as error:
-            failures[target] = f"{type(error).__name__}: {one_line(error)}"
+            failures[target] = described(error)
     _require_comparable(loaded, split)
     results: dict[Path, Score] = {}
     main = True
@@ -39,13 +39,13 @@ def compare_targets(
                 try:
                     results[target] = score_target(config, target, split, device)
                 except Exception as error:
-                    failures[target] = f"{type(error).__name__}: {one_line(error)}"
+                    failures[target] = described(error)
                 gc.collect()
                 if device.type != "cpu":
                     torch.accelerator.empty_cache()
     if main:
         if results:
-            print(*_aligned(score_rows(results)), sep="\n")
+            print(*aligned(score_rows(results)), sep="\n")
             if all(score.mistakes for score in results.values()):
                 write_report(RUNS / COMPARISON_FILE, loaded[next(iter(results))][0], results)
         for target, reason in failures.items():
@@ -66,8 +66,8 @@ def _require_comparable(loaded: Loaded, split: Split) -> None:
         )
 
 
-def _aligned(rows: Sequence[Sequence[str]]) -> Iterator[str]:
+def aligned(rows: Sequence[Sequence[str]]) -> Iterator[str]:
     widths = [max(map(len, column)) for column in zip(*rows, strict=True)]
     for label, *values in rows:
-        aligned = (value.rjust(width) for value, width in zip(values, widths[1:], strict=True))
-        yield "  ".join([label.ljust(widths[0]), *aligned])
+        padded = (value.rjust(width) for value, width in zip(values, widths[1:], strict=True))
+        yield "  ".join([label.ljust(widths[0]), *padded])

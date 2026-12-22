@@ -16,11 +16,13 @@ BLOCK_TAG = re.compile(rf"</?(table|thead|tbody|tr|th|td|br){TAG_END}")
 INLINE_TAG = re.compile(rf"</?(b|i|u|sup|sub){TAG_END}")
 BOLD_OR_CODE = re.compile(r"(?<![\w*`])(\*\*|`)(?![\s*`])(.+?)(?<![\s*`])\1(?![\w*`])")
 ITALIC = re.compile(r"(?<![\w*])\*(?=\w)([^*\n]+)(?<=\w)\*(?![\w*])")
-HTML_ROW = re.compile(r"<tr(?:\s[^>]*)?>(.*?)(?=</tr>|<tr[\s>]|</table>|\Z)", re.DOTALL)
+TABLE_EDGE = re.compile(r"(?=<table[\s>])|</table>")
+HTML_ROW = re.compile(r"<tr(?:\s[^>]*)?>(.*?)(?=</tr>|<tr[\s>]|\Z)", re.DOTALL)
 HTML_CELL = re.compile(r"<t[dh](\s[^>]*)?>(.*?)(?=</t[dh]>|<t[dh][\s>]|\Z)", re.DOTALL)
 CELL_SPAN = re.compile(r"(col|row)span\s*=\W*(\d+)")
 
 type Cell = tuple[str, str, str]
+type Table = list[list[Cell]]
 
 
 def strip_markdown(text: str) -> str:
@@ -37,15 +39,22 @@ def table_cell(content: str, columns: str = "1", rows: str = "1") -> Cell:
     return columns, rows, normalize_text(strip_markdown(unescape(content)))
 
 
-def table_rows(text: str) -> list[list[Cell]]:
-    rows = []
-    for row in HTML_ROW.findall(text):
-        cells = []
-        for attributes, content in HTML_CELL.findall(row):
-            spans = dict(CELL_SPAN.findall(attributes))
-            cells.append(table_cell(content, spans.get("col", "1"), spans.get("row", "1")))
-        rows.append(cells)
-    for table in TABLE.finditer(text):
-        lines = (table["header"], *table["rows"].splitlines()[1:])
-        rows += [list(map(table_cell, line.strip().strip("|").split("|"))) for line in lines]
-    return rows
+def html_row(content: str) -> list[Cell]:
+    cells = []
+    for attributes, cell in HTML_CELL.findall(content):
+        spans = dict(CELL_SPAN.findall(attributes))
+        cells.append(table_cell(cell, spans.get("col", "1"), spans.get("row", "1")))
+    return cells
+
+
+def tables(text: str) -> list[Table]:
+    found: list[Table] = []
+    for part in TABLE_EDGE.split(text):
+        if rows := HTML_ROW.findall(part):
+            found.append(list(map(html_row, rows)))
+        for table in TABLE.finditer(part):
+            lines = (table["header"], *table["rows"].splitlines()[1:])
+            found.append(
+                [list(map(table_cell, line.strip().strip("|").split("|"))) for line in lines]
+            )
+    return found

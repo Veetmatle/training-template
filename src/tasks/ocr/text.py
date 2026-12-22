@@ -7,8 +7,10 @@ from rapidfuzz.distance import Levenshtein
 from torch import nn
 
 from tasks.ocr import POLISH_DIACRITICS
-from trainkit.contract import Evaluator, Gather, Mistake
+from trainkit.contract import Evaluator, Gather, Mistake, Objective
 from trainkit.statistics import ratio_interval
+
+CER_OBJECTIVE = Objective("cer", maximize=False, memorized=0.1)
 
 
 @dataclass(frozen=True, slots=True)

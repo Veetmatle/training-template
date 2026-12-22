@@ -21,6 +21,8 @@ from trainkit.records import RECORDS_FILE, DataConfig, Record, Split
 from trainkit.runtime import checkpointed
 from trainkit.sampling import training_loader
 
+LOOPBACK = "lo0" if sys.platform == "darwin" else "lo"
+
 
 def launch(
     directory: Path, *arguments: object, processes: int = 1, kill_at: int = 0
@@ -34,6 +36,7 @@ def launch(
         "MASTER_ADDR": "127.0.0.1",
         "MASTER_PORT": str(port),
         "WORLD_SIZE": str(processes),
+        "GLOO_SOCKET_IFNAME": LOOPBACK,
         toy.KILL_AT_LOSS_CALL: str(kill_at),
     }
     command = [sys.executable, "-m", "toy", *map(str, arguments)]
@@ -95,6 +98,8 @@ def test_killed_run_resumed_equals_uninterrupted(
     assert whole.returncode == 0, whole.stderr
     killed = launch(tmp_path, "train", config, "name=killed", *options, kill_at=15)
     assert killed.returncode == -signal.SIGKILL, killed.stderr
+    with (run_directory(tmp_path, "killed") / "metrics.jsonl").open("a") as metrics:
+        metrics.write('{"step": 9, "trai')
     resumed = launch(tmp_path, "resume", run_directory(tmp_path, "killed"))
     assert resumed.returncode == 0, resumed.stderr
 
@@ -143,7 +148,7 @@ def test_splits_follow_groups_and_leaks_are_reported(tmp_path: Path) -> None:
         second = {"id": "b", "group": "y", "query": "r", "positive": "s", "split": "test"}
         rows = (json.dumps(row) for row in (first, second | changes))
         (tmp_path / RECORDS_FILE).write_text("\n".join(rows))
-        return list(data.problems(PairRecord))
+        return data.scan(PairRecord).problems
 
     assert not problems()
     for shared in ({"query": "q"}, {"positive": "p"}):
@@ -151,6 +156,45 @@ def test_splits_follow_groups_and_leaks_are_reported(tmp_path: Path) -> None:
         assert "'b' (test) and 'a' (train) share content" in leak
     assert problems(group="x") == ["group 'x' appears in test, train"]
     assert problems(synthetic=True) == ["synthetic record 'b' is in the test split"]
+
+    unassigned = (
+        json.dumps({"id": item.id, "group": item.group, "query": item.id, "positive": item.group})
+        for item in records
+    )
+    (tmp_path / RECORDS_FILE).write_text("\n".join(unassigned))
+    moved = data.model_copy(update={"val_fraction": 0.1})
+    assert moved.scan(PairRecord).fingerprint != data.scan(PairRecord).fingerprint
+
+
+def test_train_refuses_leaks_and_resume_refuses_changed_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = str(toy.write_project(tmp_path))
+    records = rows(tmp_path / RECORDS_FILE)
+    for row in records:
+        row["image"] = f"{row['id']}.bin"
+        (tmp_path / row["image"]).write_text(row["id"])
+    (tmp_path / RECORDS_FILE).write_text("".join(json.dumps(row) + "\n" for row in records))
+    monkeypatch.chdir(tmp_path)
+    copied = tmp_path / records[-1]["image"]
+    copied.write_text(records[0]["id"])
+    with pytest.raises(SystemExit, match=r"'0' \(train\) share content"):
+        cli.main(toy.ToyRun, ["train", config])
+    assert not (tmp_path / "runs").exists()
+
+    copied.write_text(records[-1]["id"])
+    cli.main(toy.ToyRun, ["train", config])
+    run = run_directory(tmp_path, "toy")
+    cli.main(toy.ToyRun, ["resume", str(run)])
+
+    (tmp_path / records[0]["image"]).write_text("other pixels")
+    refused = launch(tmp_path, "resume", run, processes=2)
+    assert refused.returncode == 1, refused.stderr
+    assert refused.stderr.count("the dataset changed") == 2
+
+    for row in records[: toy.SPLIT_SIZES[Split.TRAIN]]:
+        (tmp_path / row["image"]).unlink()
+    cli.main(toy.ToyRun, ["evaluate", str(run), "--split", "test"])
 
 
 def test_accumulation_matches_full_batch_and_runs_compare(
@@ -239,6 +283,9 @@ def test_typos_are_named_and_a_new_name_replaces_its_section(tmp_path: Path) -> 
         load_config(path, ["loop.batchsize=4"], toy.ToyRun)
     replaced = load_config(path, ["task.model.width=32", "task.model.name=linear"], toy.ToyRun)
     assert replaced.task.model == toy.LinearModel(name="linear")
+    optimizer = ["optimizer.name=adamw", "optimizer.lr=0.5", "optimizer.name=muon"]
+    switched = load_config(path, optimizer, toy.ToyRun)
+    assert (switched.optimizer.name, switched.optimizer.lr) == ("muon", 0.5)
     overrides = ["init_from=query: ", "task.frozen=[a, b]", "loop.ema_decay=null"]
     parsed = load_config(path, overrides, toy.ToyRun)
     assert parsed.init_from == Path("query: ")
@@ -313,6 +360,12 @@ def test_evaluate_lists_worst_errors_and_tells_test_sets_apart(
         cli.main(toy.ToyRun, ["evaluate", str(run), "--split", "test", f"task.data.root={root}"])
     assert re.findall(r"used (\d+) time", capsys.readouterr().out) == ["1", "1", "2"]
     assert not listed.exists()
+
+    reordered = "task.labels=[b,a]"
+    retraining = ["train", config, "name=next", f"init_from={run}"]
+    for command in (["evaluate", str(run), reordered], [*retraining, reordered]):
+        with pytest.raises(SystemExit, match=r"another task\.labels"):
+            cli.main(toy.ToyRun, command)
 
     cli.main(toy.ToyRun, ["evaluate", config])
     assert len(rows(tmp_path / "runs" / "toy" / "mistakes.jsonl")) == len(validation)

@@ -21,7 +21,7 @@ from tasks.detection.data import (
 )
 from tasks.detection.metrics import DetectionEvaluator, objects
 from tasks.detection.model import Detector, build_detector, match_detections
-from tasks.vision import RecordSamples, class_indices, label_problems
+from tasks.vision import RecordSamples, class_indices, label_problems, unlabelled_records
 from trainkit.contract import Loss, Objective, Task
 from trainkit.export import ONNX_FILE, export_onnx, write_metadata
 from trainkit.records import Split
@@ -43,10 +43,7 @@ class DetectionTask(Task[Sample, Batch, PreTrainedModel]):
         return self.dataset(self.records(split), split)
 
     def unlabelled(self, images: Sequence[Path]) -> RecordSamples[DetectionRecord, Sample]:
-        records = [
-            DetectionRecord(id=str(path), group=str(path), image=path, boxes=(), labels=())
-            for path in images
-        ]
+        records = unlabelled_records(DetectionRecord, images, boxes=(), labels=())
         return self.dataset(records, Split.VAL)
 
     def dataset(
@@ -98,8 +95,7 @@ class DetectionTask(Task[Sample, Batch, PreTrainedModel]):
         records = self.records(split)
         labels = chain.from_iterable(record.labels for record in records)
         yield from label_problems(labels, self.config.classes, split)
-        for record in records:
-            yield from image_problems(record, self.config.data.root)
+        yield from image_problems(records, self.config.data.root)
 
     def export(self, model: PreTrainedModel, directory: Path) -> None:
         height, width = self.config.image_size

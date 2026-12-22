@@ -32,14 +32,14 @@ def drawable_characters(path: Path, characters: str) -> frozenset[str]:
     )
 
 
+def font_files(directory: Path) -> list[Path]:
+    return sorted(path for path in directory.rglob("*") if path.suffix.lower() in FONT_SUFFIXES)
+
+
 def usable_fonts(directory: Path, charset: Charset) -> dict[Path, frozenset[str]]:
     basics = string.ascii_letters + string.digits + POLISH_DIACRITICS
     required = set(charset.characters) & set(basics)
-    fonts = {
-        path: drawable_characters(path, charset.characters)
-        for path in sorted(directory.rglob("*"))
-        if path.suffix.lower() in FONT_SUFFIXES
-    }
+    fonts = {path: drawable_characters(path, charset.characters) for path in font_files(directory)}
     usable = {
         path: drawable for path, drawable in fonts.items() if drawable and required <= drawable
     }

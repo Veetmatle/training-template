@@ -1,13 +1,14 @@
 from collections import Counter
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import replace
+from functools import cached_property
 from pathlib import Path
 
 import torch
 from torch.nn.functional import ctc_loss
 
 from tasks.ocr.lines.charset import BLANK, Charset, ctc_frames_needed
-from tasks.ocr.lines.config import LineRecord, OcrLinesConfig
+from tasks.ocr.lines.config import OcrLinesConfig
 from tasks.ocr.lines.data import Line, LineBatch, LineDataset, collate_lines
 from tasks.ocr.lines.models.base import Recognizer
 from tasks.ocr.lines.synthetic import Synthesizer
@@ -19,17 +20,19 @@ from tasks.ocr.lines.transforms import (
     resized_width,
     round_up_width,
 )
-from tasks.ocr.records import image_size, transcription_problems, unlabelled_records
-from tasks.ocr.text import Reading, ReadingEvaluator, normalize_text, score_text
-from trainkit.contract import Loss, Objective, Task
+from tasks.ocr.records import TranscribedRecord, image_size, transcription_problems
+from tasks.ocr.text import CER_OBJECTIVE, Reading, ReadingEvaluator, normalize_text, score_text
+from tasks.vision import unlabelled_records
+from trainkit.contract import Loss, Task
 from trainkit.export import ONNX_FILE, export_onnx, write_metadata
 from trainkit.records import Split
+from trainkit.runtime import listed
 
 EXAMPLE_WIDTH = 320
 
 
 class OcrLinesTask(Task[Line, LineBatch, Recognizer]):
-    objective = Objective("cer", maximize=False, memorized=0.1)
+    objective = CER_OBJECTIVE
 
     def __init__(self, config: OcrLinesConfig) -> None:
         self.config = config
@@ -38,10 +41,10 @@ class OcrLinesTask(Task[Line, LineBatch, Recognizer]):
     def build_model(self) -> Recognizer:
         return self.config.model.build(self.charset, self.config.height)
 
-    def records(self, split: Split) -> list[LineRecord]:
+    def records(self, split: Split) -> list[TranscribedRecord]:
         return [
             record.model_copy(update={"text": normalize_text(record.text)})
-            for record in self.config.data.load(LineRecord, split)
+            for record in self.config.data.load(TranscribedRecord, split)
         ]
 
     def samples(self, split: Split) -> LineDataset:
@@ -51,18 +54,20 @@ class OcrLinesTask(Task[Line, LineBatch, Recognizer]):
         dataset = LineDataset(records, self.config.data.root, transform)
         if split is not Split.TRAIN:
             return dataset
-        if unknown := self.unknown_characters(records):
+        if unknown := self.describe_unknown_characters(records):
             raise ValueError(
                 f"training labels use characters outside the charset: {unknown}; "
                 "add them to `charset` or fix the labels"
             )
+        if narrow := self.describe_narrow_lines(zip(records, self.train_widths, strict=True)):
+            raise ValueError(f"training data: {narrow}")
         synthetic = self.config.synthetic
         if synthetic is None:
             return dataset
         return replace(
             dataset,
             synthesizer=Synthesizer(synthetic.fonts, synthetic.corpus, self.charset),
-            synthetic_widths=self.synthetic_widths(self.input_widths(records)),
+            synthetic_widths=self.synthetic_widths(self.train_widths),
         )
 
     def synthetic_widths(self, real_widths: Sequence[int]) -> list[int]:
@@ -87,7 +92,12 @@ class OcrLinesTask(Task[Line, LineBatch, Recognizer]):
             reduction="none",
             zero_infinity=True,
         )
-        return Loss((losses / batch.target_lengths.clamp(min=1)).sum(), len(batch.texts))
+        fits = lengths >= lengths.new_tensor([ctc_frames_needed(text) for text in batch.texts])
+        return Loss(
+            (losses / batch.target_lengths.clamp(min=1))[fits].sum(),
+            int(fits.sum()),
+            {"narrow_per_line": (~fits).sum()},
+        )
 
     def read(self, model: Recognizer, batch: LineBatch) -> list[str]:
         return self.charset.decode(*model(batch.images, batch.widths))
@@ -97,7 +107,7 @@ class OcrLinesTask(Task[Line, LineBatch, Recognizer]):
 
     def unlabelled(self, images: Sequence[Path]) -> LineDataset:
         transform = LineTransform(self.config.height, self.config.max_width, augment=0.0)
-        records = unlabelled_records(LineRecord, images)
+        records = unlabelled_records(TranscribedRecord, images, text="")
         return LineDataset(records, self.config.data.root, transform)
 
     def predict(self, model: Recognizer, batch: LineBatch) -> list[dict[str, str]]:
@@ -108,17 +118,20 @@ class OcrLinesTask(Task[Line, LineBatch, Recognizer]):
         resized = resized_width(width, height, self.config.height, self.config.max_width)
         return round_up_width(resized)
 
-    def input_widths(self, records: Sequence[LineRecord]) -> list[int]:
+    def input_widths(self, records: Sequence[TranscribedRecord]) -> list[int]:
         root = self.config.data.root
         return [self.input_width(image_size(root / record.image)) for record in records]
 
-    def lengths(self, split: Split) -> list[int]:
-        widths = self.input_widths(self.records(split))
-        if split is Split.TRAIN:
-            widths += self.synthetic_widths(widths)
-        return widths
+    @cached_property
+    def train_widths(self) -> list[int]:
+        return self.input_widths(self.records(Split.TRAIN))
 
-    def unknown_characters(self, records: Sequence[LineRecord]) -> str:
+    def lengths(self, split: Split) -> list[int]:
+        if split is Split.TRAIN:
+            return self.train_widths + self.synthetic_widths(self.train_widths)
+        return self.input_widths(self.records(split))
+
+    def describe_unknown_characters(self, records: Sequence[TranscribedRecord]) -> str:
         counts = Counter(
             character for record in records for character in self.charset.unknown(record.text)
         )
@@ -127,22 +140,29 @@ class OcrLinesTask(Task[Line, LineBatch, Recognizer]):
             for character, count in counts.most_common()
         )
 
+    def describe_narrow_lines(self, lines: Iterable[tuple[TranscribedRecord, int]]) -> str:
+        stride = self.config.model.stride
+        narrow = [
+            repr(record.id)
+            for record, width in lines
+            if width // stride < ctc_frames_needed(record.text)
+        ]
+        if not narrow:
+            return ""
+        return (
+            f"{len(narrow)} lines are too narrow for their text: {listed(narrow)}; CTC needs a "
+            "frame per character and one between repeats: fix the crops or labels, or raise "
+            "`max_width` if it shrinks them"
+        )
+
     def problems(self, split: Split) -> Iterator[str]:
         records = self.records(split)
-        if unknown := self.unknown_characters(records):
+        if unknown := self.describe_unknown_characters(records):
             yield f"{split}: characters outside the charset: {unknown}"
         readable = yield from transcription_problems(records, self.config.data.root, split)
-        narrow = [
-            record.id
-            for record, size in readable
-            if self.input_width(size) // self.config.model.stride < ctc_frames_needed(record.text)
-        ]
-        if narrow:
-            yield (
-                f"{split}: {len(narrow)} lines are too narrow for their text, for example "
-                f"{narrow[0]!r}; CTC needs a frame per character, so fix the crop or label, "
-                "or raise `max_width`"
-            )
+        sized = ((record, self.input_width(size)) for record, size in readable)
+        if narrow := self.describe_narrow_lines(sized):
+            yield f"{split}: {narrow}"
 
     def export(self, model: Recognizer, directory: Path) -> None:
         widths = torch.tensor([EXAMPLE_WIDTH, EXAMPLE_WIDTH // 2])

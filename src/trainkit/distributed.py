@@ -1,11 +1,15 @@
 import os
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from datetime import timedelta
 from itertools import chain
+from typing import cast
 
 import torch
 from torch import Tensor, nn
 from torch import distributed as dist
+
+LONGEST_WAIT_FOR_MAIN = timedelta(days=1)
 
 
 @contextmanager
@@ -32,12 +36,29 @@ def world_size() -> int:
     return dist.get_world_size() if dist.is_initialized() else 1
 
 
-def gather[T](items: list[T]) -> list[T]:
+def gather[T](items: list[T], group: dist.ProcessGroup | None = None) -> list[T]:
     if not dist.is_initialized():
         return items
     collected: list[list[T]] = [[] for _ in range(world_size())]
-    dist.all_gather_object(collected, items)
+    dist.all_gather_object(collected, items, group=group)
     return list(chain.from_iterable(collected))
+
+
+def from_main[T](compute: Callable[[], T]) -> T:
+    patient = None
+    if dist.is_initialized():
+        group = dist.new_group(backend="gloo", timeout=LONGEST_WAIT_FOR_MAIN)
+        patient = cast(dist.ProcessGroup, group)
+    outcomes: list[T | Exception] = []
+    if rank() == 0:
+        try:
+            outcomes = [compute()]
+        except Exception as error:
+            outcomes = [error]
+    [outcome] = gather(outcomes, patient)
+    if isinstance(outcome, Exception):
+        raise outcome
+    return outcome
 
 
 def sum_over_ranks(tensor: Tensor) -> Tensor:

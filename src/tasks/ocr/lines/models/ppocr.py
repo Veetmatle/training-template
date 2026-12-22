@@ -5,6 +5,7 @@ import torch
 from torch import Tensor, nn
 from transformers import AutoImageProcessor, AutoModelForTextRecognition, PreTrainedModel
 
+from tasks.hub import split_revision
 from tasks.ocr.lines.charset import BLANK, Charset
 from tasks.ocr.lines.models.base import Recognizer
 
@@ -65,6 +66,9 @@ class PpOcr(Recognizer):
 
 
 def load_ppocr(checkpoint: str, charset: Charset, frozen_batch_norm: bool) -> PpOcr:
-    network = AutoModelForTextRecognition.from_pretrained(checkpoint, dtype=torch.float32)
-    characters = AutoImageProcessor.from_pretrained(checkpoint).character_list
+    name, revision = split_revision(checkpoint)
+    network = AutoModelForTextRecognition.from_pretrained(
+        name, revision=revision, dtype=torch.float32
+    )
+    characters = AutoImageProcessor.from_pretrained(name, revision=revision).character_list
     return PpOcr(network, characters, charset, frozen_batch_norm).train()

@@ -1,5 +1,6 @@
 from collections import defaultdict
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 import torch
 from sentence_transformers import SentenceTransformer
@@ -18,17 +19,37 @@ SCORED_AT_ONCE = 256
 type Keys = tuple[bytes, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class EncodedBatch:
+    query_keys: Keys
+    queries: Tensor
+    document_keys: Keys
+    documents: Tensor
+    groups: tuple[str, ...]
+    truncated: Keys
+
+    @property
+    def positive_keys(self) -> Keys:
+        return self.document_keys[: len(self.query_keys)]
+
+
 class RetrievalEvaluator(Evaluator[SentenceTransformer, Batch]):
     def __init__(self, dimensions: Sequence[int]) -> None:
         self.dimensions = dimensions
-        self.rows: list[tuple[Keys, Tensor, Keys, Tensor, tuple[str, ...], Keys]] = []
+        self.rows: list[EncodedBatch] = []
 
     def update(self, model: SentenceTransformer, batch: Batch) -> None:
         queries = embed(model, batch.queries.chunks).float().cpu()
         documents = embed(model, batch.documents.chunks).float().cpu()
-        cut = batch.queries.truncated + batch.documents.truncated
         self.rows.append(
-            (batch.queries.keys, queries, batch.documents.keys, documents, batch.groups, cut)
+            EncodedBatch(
+                batch.queries.keys,
+                queries,
+                batch.documents.keys,
+                documents,
+                batch.groups,
+                batch.queries.truncated + batch.documents.truncated,
+            )
         )
 
     def compute(self, gather: Gather) -> dict[str, float]:
@@ -38,12 +59,9 @@ class RetrievalEvaluator(Evaluator[SentenceTransformer, Batch]):
         positives: defaultdict[bytes, set[bytes]] = defaultdict(set)
         cut_off: set[bytes] = set()
         for row in gather(self.rows):
-            query_keys, query_vectors, document_keys, document_vectors, row_groups, cut = row
-            cut_off.update(cut)
-            documents.update(zip(document_keys, document_vectors, strict=True))
-            aligned = zip(
-                query_keys, query_vectors, document_keys[: len(query_keys)], row_groups, strict=True
-            )
+            cut_off.update(row.truncated)
+            documents.update(zip(row.document_keys, row.documents, strict=True))
+            aligned = zip(row.query_keys, row.queries, row.positive_keys, row.groups, strict=True)
             for key, vector, positive, group in aligned:
                 queries[key] = vector
                 groups[key] = min(group, groups.get(key, group))

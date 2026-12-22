@@ -3,14 +3,10 @@ from typing import Annotated, Any, ClassVar, Literal
 from pydantic import Field, PositiveFloat, PositiveInt
 
 from tasks.ocr.lines.config import PpOcrConfig
-from tasks.vision import ImageRecord
+from tasks.ocr.records import TranscribedRecord
 from trainkit.contract import Task, TaskConfig
 from trainkit.records import DataConfig, Record
 from trainkit.schema import Config
-
-
-class PageRecord(ImageRecord):
-    text: str
 
 
 class LoraSettings(Config):
@@ -59,7 +55,7 @@ class RapidOcrConfig(Config):
 
 class OcrPagesConfig(TaskConfig):
     name: Literal["ocr_pages"] = "ocr_pages"
-    record_type: ClassVar[type[Record]] = PageRecord
+    record_type: ClassVar[type[Record]] = TranscribedRecord
     data: DataConfig
     model: Annotated[VlmConfig | PipelineConfig | RapidOcrConfig, Field(discriminator="name")] = (
         VlmConfig()

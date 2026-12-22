@@ -21,13 +21,13 @@ from transformers import (
     Qwen3Config,
 )
 
-from tasks.ocr.lines.config import LineRecord
 from tasks.ocr.pages.config import OcrPagesConfig
 from tasks.ocr.pages.data import PageBatch
 from tasks.ocr.pages.layout import join_in_reading_order
 from tasks.ocr.pages.metrics import PageEvaluator
 from tasks.ocr.pages.teds import teds
 from tasks.ocr.pages.vlm import VlmBatch, VlmPagesTask
+from tasks.ocr.records import TranscribedRecord
 from trainkit.records import DataConfig, Split
 
 ROOT = Path(__file__).parents[2]
@@ -221,6 +221,8 @@ def test_reading_order_and_scores_that_tell_order_from_misreading() -> None:
             "teds": 0,
         }
     )
+    assert scores(markdown, plain)["invented_table_share"] == 1
+    assert scores(plain, plain)["invented_table_share"] == 0
     reordered = scores("gęś łoś Faktura Łódź 45,90 zł", markdown)
     assert reordered["cer"] > 0.3
     assert reordered["bag_of_words_f1"] == 1
@@ -272,6 +274,14 @@ def test_teds_counts_lost_rows_and_swapped_cells() -> None:
     assert teds("a b c d", reference) == 0
     assert teds(reference, "a b c d") is None
 
+    second = "| e | f |\n|---|---|\n| g | h |"
+    second_html = "<table><tr><td>e</td><td>f</td></tr><tr><td>g</td><td>h</td></tr></table>"
+    both = f"{reference}\n\n{second}"
+    merged = f"{reference}\n| e | f |\n| g | h |"
+    assert teds(f"{reference}\n\n{second_html}", both) == 1
+    assert teds(merged, both) == teds(both, merged) == pytest.approx(0.25)
+    assert teds(second, both) == teds(both, second) == 0.5
+
 
 def test_cropped_lines_are_a_dataset_in_reading_order(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -293,7 +303,7 @@ def test_cropped_lines_are_a_dataset_in_reading_order(
     runpy.run_path(str(script), run_name="__main__")
 
     data = DataConfig(root=tmp_path / "lines")
-    records = data.read(LineRecord)
+    records = data.read(TranscribedRecord)
     assert data.card().licence == "own"
     assert [(record.group, record.id) for record in records] == [
         ("march", "march/first.png-0000.png"),

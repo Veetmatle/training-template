@@ -1,5 +1,5 @@
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 from torch.utils.data import DataLoader, Dataset
@@ -68,6 +68,11 @@ def ordered_loader(
     size = micro_batch_size(config.loop)
     batches = [[(0, index) for index in order[at : at + size]] for at in range(0, len(order), size)]
     return _loader(samples, collate, batches, config, persistent)
+
+
+def batch_indices(loader: DataLoader[Any]) -> list[list[int]]:
+    batches = cast(list[list[Key]], loader.batch_sampler)
+    return [[index for _, index in batch] for batch in batches]
 
 
 def _loader(

@@ -6,9 +6,9 @@ import torch
 from torch import Tensor
 
 from tasks.ocr.lines.charset import Charset
-from tasks.ocr.lines.config import LineRecord
 from tasks.ocr.lines.synthetic import Synthesizer
 from tasks.ocr.lines.transforms import LineTransform, aspect_for_width, round_up_width
+from tasks.ocr.records import TranscribedRecord
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,7 +32,7 @@ class LineBatch:
 
 @dataclass(frozen=True)
 class LineDataset:
-    records: Sequence[LineRecord]
+    records: Sequence[TranscribedRecord]
     root: Path
     transform: LineTransform
     synthesizer: Synthesizer | None = None

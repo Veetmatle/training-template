@@ -1,12 +1,17 @@
 import json
+import runpy
+import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 import numpy as np
 import onnxruntime
 import pytest
 import torch
+import yaml
 from PIL import Image
 from torch import Tensor
+from torch.nn.utils import clip_grad_norm_
 from transformers import (
     AutoModelForTextRecognition,
     PPOCRV5ServerRecImageProcessor,
@@ -20,10 +25,12 @@ from tasks.ocr.lines.data import LineBatch
 from tasks.ocr.lines.models.base import Recognizer
 from tasks.ocr.lines.models.ppocr import PpOcr
 from tasks.ocr.lines.task import OcrLinesTask
+from tasks.ocr.lines.transforms import WIDTH_STEP
 from tasks.ocr.text import ReadingEvaluator, score_text
 from trainkit.records import Split
 
 ARCHITECTURES = ("crnn", "svtr", "ppocr")
+QUANTIZE = Path(__file__).parents[2] / "scripts" / "quantize.py"
 PRETRAINED_CHARACTERS = ["blank", *"abcdefghijklmnopqrstuvwxyzółż0123456789", " "]
 LINES = {"Łódź": 80, "zażółć gęślą": 256, "kość 45,90 zł": 480}
 
@@ -33,10 +40,12 @@ def random_ppocr() -> PreTrainedModel:
     return AutoModelForTextRecognition.from_config(config)
 
 
-def line_task(architecture: str, root: Path) -> OcrLinesTask:
+def line_task(
+    architecture: str, root: Path, lines: Iterable[tuple[str, int]] = tuple(LINES.items())
+) -> OcrLinesTask:
     noise = np.random.default_rng(0)
     records = []
-    for number, (text, width) in enumerate(LINES.items()):
+    for number, (text, width) in enumerate(lines):
         pixels = noise.integers(0, 256, (48, width, 3), dtype=np.uint8)
         Image.fromarray(pixels).save(root / f"{number}.png")
         records += [
@@ -76,6 +85,31 @@ def test_recognizer_trains_every_parameter(architecture: str, tmp_path: Path) ->
     for name, parameter in model.named_parameters():
         assert parameter.grad is not None, name
         assert parameter.grad.isfinite().all(), name
+
+
+@pytest.mark.parametrize(
+    ("architecture", "too_narrow"), [("crnn", 16), ("svtr", 16), ("ppocr", 32)]
+)
+def test_a_line_too_narrow_for_its_text_stops_training_and_leaves_the_loss(
+    architecture: str, too_narrow: int, tmp_path: Path
+) -> None:
+    torch.manual_seed(0)
+    lines = [("aaa", too_narrow + WIDTH_STEP), ("aaa", too_narrow)]
+    task = line_task(architecture, tmp_path, lines)
+    model = task.build_model().eval()
+
+    with pytest.raises(ValueError, match="1 lines are too narrow for their text: 'train1'"):
+        task.samples(Split.TRAIN)
+    val = task.samples(Split.VAL)
+    alone = task.loss(model, task.collate([val[0]]))
+    mixed = task.loss(model, task.collate([val[0], val[1]]))
+    only = task.loss(model, task.collate([val[1]]))
+    only.summed.backward()
+
+    assert (mixed.count, mixed.parts["narrow_per_line"]) == (1, 1)
+    torch.testing.assert_close(mixed.summed, alone.summed)
+    assert (only.count, only.summed) == (0, 0)
+    assert clip_grad_norm_(model.parameters(), 1.0).isfinite()
 
 
 @pytest.mark.parametrize("architecture", ("crnn", "svtr"))
@@ -193,3 +227,28 @@ def test_exported_onnx_reads_like_pytorch(architecture: str, tmp_path: Path) -> 
     assert task.predict(model, task.collate([unlabelled[0]])) == [{"text": first}]
     exported = Charset(description["charset"])
     assert exported.decode(torch.from_numpy(logits), torch.from_numpy(lengths)) == expected
+
+
+def test_quantize_scores_each_version_against_the_labels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    torch.manual_seed(0)
+    task = line_task("crnn", tmp_path)
+    model = task.build_model().eval()
+    val = task.samples(Split.VAL)
+    records = [json.loads(line) for line in (tmp_path / "records.jsonl").read_text().splitlines()]
+    for index, record in enumerate(item for item in records if item["split"] == Split.VAL):
+        record["text"] = task.predict(model, task.collate([val[index]]))[0]["text"]
+    (tmp_path / "records.jsonl").write_text("\n".join(map(json.dumps, records)), encoding="utf-8")
+    run = {"name": "lines", "task": task.config.model_dump(mode="json")}
+    (tmp_path / "config.yaml").write_text(yaml.safe_dump(run), encoding="utf-8")
+    monkeypatch.setattr("trainkit.evaluate.load_target", lambda *_: (task, model))
+    monkeypatch.syspath_prepend(QUANTIZE.parent)
+    monkeypatch.setattr(sys, "argv", [str(QUANTIZE), str(tmp_path), "runtime.workers=0"])
+
+    runpy.run_path(str(QUANTIZE), run_name="__main__")
+
+    header, *rows = [line.split() for line in capsys.readouterr().out.splitlines() if "  " in line]
+    cer = {row[0]: float(row[header.index("cer")]) for row in rows}
+    assert set(cer) == {"original", "fp16", "int8", "int4"}
+    assert cer["original"] == 0 < cer["int4"]

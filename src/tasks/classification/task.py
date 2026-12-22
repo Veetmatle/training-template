@@ -19,7 +19,14 @@ from tasks.classification.data import (
     training_transform,
 )
 from tasks.classification.metrics import ClassificationEvaluator
-from tasks.vision import RecordSamples, class_indices, label_problems
+from tasks.hub import split_revision
+from tasks.vision import (
+    RecordSamples,
+    class_indices,
+    decode_images,
+    label_problems,
+    unlabelled_records,
+)
 from trainkit.contract import Loss, Objective, Task
 from trainkit.export import ONNX_FILE, export_onnx, write_metadata
 from trainkit.records import Split
@@ -29,11 +36,13 @@ class ClassificationTask(Task[Sample, Batch, nn.Module]):
     objective: ClassVar[Objective] = Objective("macro_f1", maximize=True, memorized=0.9)
 
     def __init__(self, config: ClassificationConfig) -> None:
-        pretrained = get_pretrained_cfg(config.model.checkpoint)
+        self.timm_name, revision = split_revision(config.model.checkpoint)
+        pretrained = get_pretrained_cfg(self.timm_name)
         if pretrained is None:
             raise ValueError(
-                f"timm has no model {config.model.checkpoint!r}: pick one from timm.list_models()"
+                f"timm has no model {self.timm_name!r}: pick one from timm.list_models()"
             )
+        self.pinned = {"hf_hub_id": f"{pretrained.hf_hub_id}@{revision}"} if revision else None
         classifier = pretrained.classifier
         heads = classifier if isinstance(classifier, tuple) else (classifier,)
         self.head_prefixes = tuple(f"{head}." for head in heads)
@@ -47,9 +56,10 @@ class ClassificationTask(Task[Sample, Batch, nn.Module]):
 
     def build_model(self) -> nn.Module:
         return timm.create_model(
-            self.config.model.checkpoint,
+            self.timm_name,
             pretrained=self.config.model.pretrained,
             num_classes=len(self.config.classes),
+            pretrained_cfg_overlay=self.pinned,
         )
 
     def samples(self, split: Split) -> RecordSamples[ClassificationRecord, Sample]:
@@ -57,10 +67,7 @@ class ClassificationTask(Task[Sample, Batch, nn.Module]):
 
     def unlabelled(self, images: Sequence[Path]) -> RecordSamples[ClassificationRecord, Sample]:
         placeholder = self.config.classes[0]
-        records = [
-            ClassificationRecord(id=str(path), group=str(path), image=path, label=placeholder)
-            for path in images
-        ]
+        records = unlabelled_records(ClassificationRecord, images, label=placeholder)
         return self.dataset(records, Split.VAL)
 
     def dataset(
@@ -108,8 +115,10 @@ class ClassificationTask(Task[Sample, Batch, nn.Module]):
         return self.config.backbone_lr_scale
 
     def problems(self, split: Split) -> Iterator[str]:
-        labels = (record.label for record in self.records(split))
+        records = self.records(split)
+        labels = (record.label for record in records)
         yield from label_problems(labels, self.config.classes, split)
+        yield from decode_images(records, self.config.data.root)
 
     def export(self, model: nn.Module, directory: Path) -> None:
         channels, height, width = self.preprocessing["input_size"]

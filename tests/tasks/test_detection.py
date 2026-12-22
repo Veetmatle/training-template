@@ -68,8 +68,6 @@ def write_dataset(
     boxes_per_image: list[list[tuple[int, int, int, int]]],
     size: tuple[int, int] = (120, 80),
 ) -> None:
-    card = {"name": "squares", "licence": "CC0-1.0", "origin": "generated"}
-    (root / "dataset.json").write_text(json.dumps(card))
     lines = []
     for index, boxes in enumerate(boxes_per_image):
         picture = Image.new("RGB", size, "black")

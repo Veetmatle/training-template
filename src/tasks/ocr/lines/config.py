@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Any, ClassVar, Literal, Self
 
@@ -6,16 +7,12 @@ from pydantic import Field, field_validator, model_validator
 from tasks.ocr.lines.charset import DEFAULT_CHARSET, Charset
 from tasks.ocr.lines.models.base import Recognizer
 from tasks.ocr.lines.transforms import WIDTH_STEP
-from tasks.vision import ImageRecord
+from tasks.ocr.records import TranscribedRecord
 from trainkit.contract import Task, TaskConfig
 from trainkit.records import DataConfig, Record
 from trainkit.schema import Config
 
 PPOCR_HEIGHT = 48
-
-
-class LineRecord(ImageRecord):
-    text: str
 
 
 class CrnnConfig(Config):
@@ -68,7 +65,8 @@ class SyntheticConfig(Config):
 
 class OcrLinesConfig(TaskConfig):
     name: Literal["ocr_lines"] = "ocr_lines"
-    record_type: ClassVar[type[Record]] = LineRecord
+    record_type: ClassVar[type[Record]] = TranscribedRecord
+    output_fields: ClassVar[tuple[str, ...]] = ("charset",)
     data: DataConfig
     model: Annotated[CrnnConfig | SvtrConfig | PpOcrConfig, Field(discriminator="name")] = (
         PpOcrConfig()
@@ -92,6 +90,13 @@ class OcrLinesConfig(TaskConfig):
         if isinstance(self.model, PpOcrConfig) and self.height != PPOCR_HEIGHT:
             raise ValueError(f"ppocr recognisers read {PPOCR_HEIGHT} px lines: set height to it")
         return self
+
+    def extra_data_files(self) -> Sequence[Path]:
+        if self.synthetic is None:
+            return ()
+        from tasks.ocr.lines.synthetic import font_files
+
+        return self.synthetic.corpus, *font_files(self.synthetic.fonts)
 
     def build(self) -> Task[Any, Any, Any]:
         from tasks.ocr.lines.task import OcrLinesTask

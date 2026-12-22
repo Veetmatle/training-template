@@ -113,7 +113,7 @@ def _apply(values: dict[str, Any], override: str) -> None:
         if not isinstance(node, dict):
             raise ValueError(f"override {override!r}: {section} is not a section")
     value = _value(text)
-    if sections and leaf == "name" and node.get(leaf, value) != value:
+    if sections[:1] == ["task"] and leaf == "name" and node.get(leaf, value) != value:
         node.clear()
     node[leaf] = value
 

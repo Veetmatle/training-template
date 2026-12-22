@@ -5,7 +5,7 @@ task:
     root: data/images
   classes: [invoice, receipt, letter]
   model:
-    checkpoint: convnext_tiny.fb_in22k_ft_in1k
+    checkpoint: convnext_tiny.fb_in22k_ft_in1k@bc48a87f119bae1b06418f5340bfa97ef75d4609
 optimizer:
   lr: 5.0e-4
   weight_decay: 1.0e-8

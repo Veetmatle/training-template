@@ -4,6 +4,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from time import perf_counter
 from typing import Any
@@ -31,7 +32,15 @@ from trainkit.contract import Loss, Objective, Task
 from trainkit.evaluate import evaluate
 from trainkit.optim import build_optimizers, learning_rate_factor, set_learning_rate, update_average
 from trainkit.records import Split
-from trainkit.runtime import autocast, derive_seed, place, seed_everything, session, to_device
+from trainkit.runtime import (
+    autocast,
+    derive_seed,
+    listed,
+    place,
+    seed_everything,
+    session,
+    to_device,
+)
 from trainkit.sampling import evaluation_loader, training_loader
 from trainkit.tracking import tracker
 
@@ -131,12 +140,10 @@ def _fit(config: RunConfig[Any], device: torch.device, run: Path | None) -> None
     main = distributed.rank() == 0
     task, model = config.build()
     require_whole_batches(task, config.loop)
-    checkpoint = None
-    if run is not None:
-        require_same_dataset(run, config)
-        checkpoint = latest_checkpoint(run)
+    checkpoint = None if run is None else latest_checkpoint(run)
     if config.init_from and checkpoint is None:
-        load_best(config.init_from, model)
+        load_best(config.init_from, model, config.task)
+    dataset = distributed.from_main(partial(_checked_fingerprint, config, run))
     place(task, model, device, config.runtime.precision).train()
     optimizers = build_optimizers(config.optimizer, model, task.lr_scale)
     average = deepcopy(model).eval().requires_grad_(False) if config.loop.ema_decay else None
@@ -152,7 +159,7 @@ def _fit(config: RunConfig[Any], device: torch.device, run: Path | None) -> None
         )
     total, batches = training_loader(task, config, progress.step)
     validation = evaluation_loader(task, Split.VAL, config)
-    run = run or distributed.gather([create_run(config, device)] if main else [])[0]
+    run = run or distributed.gather([create_run(config, device, dataset)] if main else [])[0]
     if main:
         if checkpoint is None:
             save_frozen(run, model)
@@ -205,6 +212,15 @@ def _fit(config: RunConfig[Any], device: torch.device, run: Path | None) -> None
             f"finished {run}: best val/{task.objective.metric} {progress.best_score} "
             f"at step {progress.best_step}"
         )
+
+
+def _checked_fingerprint(config: RunConfig[Any], run: Path | None) -> str:
+    scan = config.task.data.scan(config.task.record_type, config.task.extra_data_files())
+    if run is not None:
+        require_same_dataset(run, scan.fingerprint)
+    if scan.problems:
+        raise ValueError(f"the data has problems, fix them to train: {listed(scan.problems)}")
+    return scan.fingerprint
 
 
 def _summary(results: list[StepResult], batch_size: int) -> dict[str, float]:

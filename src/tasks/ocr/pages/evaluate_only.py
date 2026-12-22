@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import ClassVar
 
 from PIL import Image
 from torch import nn
@@ -37,6 +38,8 @@ class LineReader(nn.Module, ABC):
 
 
 class EvaluateOnlyPagesTask[M: LineReader](PagesTask[ImageBatch, M]):
+    trainable: ClassVar[bool] = False
+
     def samples(self, split: Split) -> Samples[Page]:
         if split is Split.TRAIN:
             raise ValueError(CANNOT_TRAIN)

@@ -4,7 +4,7 @@ task:
   data:
     root: data/pairs
   model:
-    checkpoint: sdadas/mmlw-retrieval-roberta-base
+    checkpoint: sdadas/mmlw-retrieval-roberta-base@89ee2a6f4fc45ed2f16d8bd5d72397a8161d31e9
     query_prompt: "zapytanie: "
     document_prompt: ""
 optimizer:

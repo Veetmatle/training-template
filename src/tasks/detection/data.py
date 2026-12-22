@@ -11,6 +11,7 @@ from torchvision.ops import box_convert
 from torchvision.transforms import v2
 
 from tasks.detection.config import DetectionConfig, DetectionRecord
+from tasks.vision import decode_images
 
 bounding_boxes: Callable[..., Tensor] = tv_tensors.BoundingBoxes
 
@@ -96,15 +97,11 @@ def batch_samples(samples: Sequence[Sample]) -> Batch:
     )
 
 
-def image_problems(record: DetectionRecord, root: Path) -> Iterator[str]:
-    try:
-        width, height = record.picture(root).size
-    except OSError as error:
-        yield f"record {record.id!r} is not a readable image: {error}"
-        return
-    for left, top, right, bottom in record.boxes:
-        if not (0 <= left < right <= width and 0 <= top < bottom <= height):
-            yield (
-                f"record {record.id!r}: box {(left, top, right, bottom)} has no area or "
-                f"leaves its {width}x{height} image"
-            )
+def image_problems(records: Sequence[DetectionRecord], root: Path) -> Iterator[str]:
+    for record, (width, height) in (yield from decode_images(records, root)):
+        for left, top, right, bottom in record.boxes:
+            if not (0 <= left < right <= width and 0 <= top < bottom <= height):
+                yield (
+                    f"record {record.id!r}: box {(left, top, right, bottom)} has no area or "
+                    f"leaves its {width}x{height} image"
+                )

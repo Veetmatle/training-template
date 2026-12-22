@@ -37,11 +37,14 @@ With [uv](https://docs.astral.sh/uv/) installed, train a small OCR model on gene
 about a minute on a laptop CPU.
 
 ```sh
-uv sync --all-extras
+uv sync --extra ocr --extra export
 uv run python scripts/demo_data.py ocr_lines
 uv run trainkit check configs/demo/ocr_lines.yaml
 uv run trainkit train configs/demo/ocr_lines.yaml
 ```
+
+To work with `classification`, `detection` or `embedding`, add that `--extra` to the same command:
+`uv sync` removes what you leave out. `--all-extras` installs everything.
 
 Training prints its run directory. Use it to score and export the model:
 
@@ -60,6 +63,7 @@ Open your model in the browser and drop images on it. Add more targets to see th
 from different tasks:
 
 ```sh
+uv sync --extra ocr --extra export --extra detection
 uv run trainkit demo configs/ocr/pages_rapidocr.yaml configs/detection/tables.yaml
 ```
 
@@ -103,13 +107,23 @@ uv run trainkit compare runs/<name>/<id> configs/ocr/pages_rapidocr.yaml task.da
 
 A ready-made detector only finds the classes it was trained on.
 
+## Smaller models
+
+Optional, for `ocr_lines`, `classification` and `detection`: make fp16, int8 and int4 copies of a
+run's export and score each one. Judge them by the table: int8 can stop a model from reading.
+
+```sh
+uv run python scripts/quantize.py runs/<name>/<id>
+```
+
 ## Use your own data
 
 1. Create `data/<name>/` with your images, a `records.jsonl` and a `dataset.json`.
 2. Copy the closest file from `configs/` and set `task.data.root` to that folder.
 3. Run `check`, then `train`. Any setting can be changed on the command line: `optimizer.lr=1e-4`.
 
-`check --data-only` looks only at the data, so you can fix it on a laptop before renting a GPU.
+`check --data-only` looks only at the data, so you can fix it on a laptop before renting a GPU
+(for embeddings it still downloads the model).
 
 <details>
 <summary>File formats</summary>
@@ -127,6 +141,7 @@ embedding       {"id": "1", "group": "doc-1", "query": "...", "positive": "...",
 Image paths are relative to the data folder and boxes are `x1, y1, x2, y2` in pixels. Records are split
 80/10/10 by `group` (a document, a writer), so one group stays in one split. A record can set its own
 `split` to `train`, `val` or `test`, and `check` reports groups or content shared between splits.
+`train` refuses to start on such data, and `resume` refuses if the files changed since.
 
 `dataset.json` says where the data comes from:
 
@@ -140,7 +155,7 @@ Image paths are relative to the data folder and boxes are `x1, y1, x2, y2` in pi
 
 | You want | You do |
 | --- | --- |
-| Another pretrained model | change `task.model.checkpoint` in the config |
+| Another pretrained model | change `task.model.checkpoint` and its `@sha`, which pins the revision (without one: the latest) |
 | To find tables, stamps or signatures | use `detection` and list them in `task.classes` |
 | To start from the weights of an earlier run | add `init_from=runs/<name>/<id>`, with the same model and classes |
 | A new architecture | add its file to the task's folder and connect it in the task's `config.py` or `model.py` |
@@ -151,7 +166,7 @@ Image paths are relative to the data folder and boxes are `x1, y1, x2, y2` in pi
 configs/        one YAML per experiment
 data/           your datasets, not tracked by git
 runs/           checkpoints and metrics, not tracked by git
-scripts/        demo data, line cropping and label import
+scripts/        demo data, line cropping, label import and quantisation
 src/trainkit/   the engine, shared by every task
 src/tasks/      one folder per task: config, data, model, metrics
 ```

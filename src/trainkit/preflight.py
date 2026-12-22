@@ -14,14 +14,20 @@ from trainkit.evaluate import evaluate
 from trainkit.loop import LossModule, require_whole_batches, training_step, waiting_share
 from trainkit.optim import build_optimizers
 from trainkit.records import Split
-from trainkit.runtime import one_line, place, resolve_device, seed_everything, set_determinism
+from trainkit.runtime import (
+    described,
+    listed,
+    place,
+    resolve_device,
+    seed_everything,
+    set_determinism,
+)
 from trainkit.sampling import micro_batch_size, training_loader
 
 OVERFIT_SAMPLES = 8
 OVERFIT_STEPS = 300
 SCORE_EVERY = 25
 TIMED_STEPS = 20
-LISTED_PROBLEMS = 10
 
 
 class _Report:
@@ -45,7 +51,7 @@ class _Report:
         except ModuleNotFoundError:
             raise
         except Exception as error:
-            self.add(False, f"{name}: {type(error).__name__}: {one_line(error)}")
+            self.add(False, f"{name}: {described(error)}")
 
 
 def check(
@@ -55,7 +61,9 @@ def check(
     with report.stage("setup"):
         task = config.task.build()
         _check_data(report, config, task)
-        if not data_only:
+        if not task.trainable:
+            report.add(True, "this task only reads with finished models, so nothing is trained")
+        elif not data_only:
             set_determinism(config.runtime.deterministic)
             device = resolve_device(config.runtime.device)
             _check_training(report, config, task, device, price_per_hour)
@@ -68,15 +76,27 @@ def _check_data(report: _Report, config: RunConfig[Any], task: Task[Any, Any, An
         card = config.task.data.card()
         report.add(True, f"dataset {card.name} from {card.origin}, licence {card.licence}")
     with report.stage("records"):
-        problems = list(config.task.data.problems(config.task.record_type))
-        report.add(not problems, _listed(problems) if problems else "records are consistent")
-    for split in Split:
+        problems = config.task.data.scan(config.task.record_type).problems
+        report.add(not problems, listed(problems) if problems else "records are consistent")
+    for split in _splits_to_check(config, task):
         with report.stage(f"{split} split"):
-            samples = task.samples(split)
-            task.collate([samples[0]])
+            if task.trainable:
+                samples = task.samples(split)
+                task.collate([samples[0]])
+                size = f"{len(samples)} samples"
+            else:
+                size = f"{len(config.task.data.load(config.task.record_type, split))} records"
             problems = list(task.problems(split))
-            details = f": {_listed(problems)}" if problems else ""
-            report.add(not problems, f"{split} split has {len(samples)} samples{details}")
+            details = f": {listed(problems)}" if problems else ""
+            report.add(not problems, f"{split} split has {size}{details}")
+
+
+def _splits_to_check(config: RunConfig[Any], task: Task[Any, Any, Any]) -> list[Split]:
+    if task.trainable:
+        return list(Split)
+    data = config.task.data
+    filled = {data.split_of(record) for record in data.read(config.task.record_type)}
+    return [split for split in Split if split in filled] or list(Split)
 
 
 def _check_training(
@@ -89,7 +109,7 @@ def _check_training(
     seed_everything(config.seed)
     model = task.build_model()
     if config.init_from:
-        load_best(config.init_from, model)
+        load_best(config.init_from, model, config.task)
     place(task, model, device, config.runtime.precision).train()
     trainable = sum(
         parameter.numel() for parameter in model.parameters() if parameter.requires_grad
@@ -164,7 +184,7 @@ def _check_overfit(
     ]
     report.add(
         not unreached,
-        f"no gradient reaches {_listed(unreached)}"
+        f"no gradient reaches {listed(unreached)}"
         if unreached
         else "every trainable parameter receives a gradient",
     )
@@ -223,9 +243,3 @@ def _check_throughput(
         f"{waiting_share(timed):.0%} of step time waiting for data: {total:,} training steps take "
         f"about {hours:.2f} h{cost}",
     )
-
-
-def _listed(items: list[str]) -> str:
-    more = len(items) - LISTED_PROBLEMS
-    suffix = f" (and {more} more)" if more > 0 else ""
-    return "; ".join(items[:LISTED_PROBLEMS]) + suffix

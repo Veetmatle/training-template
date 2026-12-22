@@ -6,9 +6,9 @@ import torch
 from dataset_import import dataset_parser, run, write_dataset
 
 from tasks import AnyRunConfig
-from tasks.ocr.lines.config import LineRecord
 from tasks.ocr.pages.evaluate_only import LineReader
 from tasks.ocr.pages.layout import crop_quad, reading_order
+from tasks.ocr.records import TranscribedRecord
 from trainkit.config import load_config
 from trainkit.images import folder_images, open_image
 from trainkit.records import require_no_records
@@ -33,7 +33,7 @@ def crop_lines(arguments: argparse.Namespace) -> None:
                 (arguments.output / name).parent.mkdir(parents=True, exist_ok=True)
                 crop_quad(image, quads[line]).save(arguments.output / name)
                 records.append(
-                    LineRecord(
+                    TranscribedRecord(
                         id=name.as_posix(), group=page.parts[0], image=name, text=texts[line]
                     )
                 )

@@ -33,6 +33,9 @@ class EmbeddingRecord(Record):
     def contents(self, root: Path) -> tuple[bytes, ...]:
         return content_key(self.query, root), content_key(self.positive, root)
 
+    def shareable_contents(self, root: Path) -> tuple[bytes, ...]:
+        return tuple(content_key(negative, root) for negative in self.negatives)
+
 
 class EncoderConfig(Config):
     checkpoint: str = "intfloat/multilingual-e5-small"

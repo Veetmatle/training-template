@@ -20,9 +20,11 @@ from transformers import (
     ProcessorMixin,
 )
 
-from tasks.ocr.pages.config import PageRecord, VlmConfig
+from tasks.hub import split_revision
+from tasks.ocr.pages.config import VlmConfig
 from tasks.ocr.pages.data import Page, PageBatch
 from tasks.ocr.pages.task import PagesTask
+from tasks.ocr.records import TranscribedRecord
 from trainkit.contract import Loss
 from trainkit.records import DataConfig, Split
 from trainkit.runtime import checkpointed
@@ -41,18 +43,21 @@ class VlmBatch(PageBatch):
 
 
 def load_config_and_processor(checkpoint: str) -> tuple[PreTrainedConfig, ProcessorMixin]:
-    config = AutoConfig.from_pretrained(checkpoint)
+    name, revision = split_revision(checkpoint)
+    config = AutoConfig.from_pretrained(name, revision=revision)
     if LIGHTON_PUBLISHED_AS_MISTRAL3 not in (config.architectures or []):
-        return config, AutoProcessor.from_pretrained(checkpoint)
+        return config, AutoProcessor.from_pretrained(name, revision=revision)
+    revision = revision or "main"
     return (
-        LightOnOcrConfig.from_pretrained(checkpoint),
-        LightOnOcrProcessor.from_pretrained(checkpoint, fix_mistral_regex=False),
+        LightOnOcrConfig.from_pretrained(name, revision=revision),
+        LightOnOcrProcessor.from_pretrained(name, revision=revision, fix_mistral_regex=False),
     )
 
 
 def load_vlm(checkpoint: str, config: PreTrainedConfig) -> PreTrainedModel:
+    name, revision = split_revision(checkpoint)
     loaded = AutoModelForImageTextToText.from_pretrained(
-        checkpoint, config=config, dtype=torch.float32, output_loading_info=True
+        name, revision=revision, config=config, dtype=torch.float32, output_loading_info=True
     )
     model, loading = cast("tuple[PreTrainedModel, dict[str, set[Any]]]", loaded)
     mismatched = (name for name, *_ in loading["mismatched_keys"])
@@ -144,7 +149,7 @@ class VlmPagesTask(PagesTask[VlmBatch, Any]):
         )
         return get_peft_model(model, adapters)
 
-    def page(self, record: PageRecord) -> Page:
+    def page(self, record: TranscribedRecord) -> Page:
         page = super().page(record)
         page.image.thumbnail((self.config.max_image_side, self.config.max_image_side))
         return page

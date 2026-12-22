@@ -33,7 +33,7 @@ class ToyRecord(Record):
     image: Path | None = None
 
     def content(self, root: Path) -> bytes:
-        return self.id.encode()
+        return (root / self.image).read_bytes() if self.image else self.id.encode()
 
 
 class MlpModel(Config):
@@ -48,7 +48,9 @@ class LinearModel(Config):
 
 class ToyConfig(TaskConfig):
     record_type = ToyRecord
+    output_fields = ("labels",)
     name: Literal["toy"]
+    labels: tuple[str, ...] = ("a", "b")
     model: Annotated[MlpModel | LinearModel, Field(discriminator="name")]
     contrastive: bool = False
     disconnected: bool = False

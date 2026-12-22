@@ -65,8 +65,8 @@ class EmbeddingTask(Task[Sample, Batch, SentenceTransformer]):
     def loss(self, model: SentenceTransformer, batch: Batch) -> Loss:
         chunked = self.config.chunk_size is not None
         total = contrastive_loss(
-            embed(model, batch.queries.chunks, checkpoint=chunked),
-            embed(model, batch.documents.chunks, checkpoint=chunked),
+            embed(model, batch.queries.chunks, recompute=chunked),
+            embed(model, batch.documents.chunks, recompute=chunked),
             batch.queries.keys,
             batch.documents.keys,
             scale=self.config.scale,

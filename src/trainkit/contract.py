@@ -55,6 +55,7 @@ class Evaluator[M: nn.Module, B](ABC):
 class Task[S, B, M: nn.Module](ABC):
     objective: ClassVar[Objective]
     batch_coupled: ClassVar[bool] = False
+    trainable: ClassVar[bool] = True
     halve_frozen: ClassVar[bool] = False
 
     @abstractmethod
@@ -93,7 +94,11 @@ class Task[S, B, M: nn.Module](ABC):
 
 class TaskConfig(Config, ABC):
     record_type: ClassVar[type[Record]]
+    output_fields: ClassVar[tuple[str, ...]] = ()
     data: DataConfig
+
+    def extra_data_files(self) -> Sequence[Path]:
+        return ()
 
     @abstractmethod
     def build(self) -> Task[Any, Any, Any]: ...

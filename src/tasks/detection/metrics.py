@@ -1,6 +1,5 @@
 from collections.abc import Sequence
 
-import torch
 from scipy.optimize import linear_sum_assignment
 from torch import Tensor, nn
 from torchmetrics.detection import MeanAveragePrecision
@@ -9,31 +8,28 @@ from torchvision.ops import box_iou
 from tasks.detection.data import Batch
 from tasks.detection.model import Detector, to_pixels
 from trainkit.contract import Evaluator, Gather, Mistake
+from trainkit.export import OnnxModel
 
 MATCH_OVERLAP = 0.5
 
 type Objects = dict[str, list]
+type Tensors = dict[str, Tensor]
 
 
 class DetectionEvaluator(Evaluator[nn.Module, Batch]):
     def __init__(self, classes: Sequence[str], score_threshold: float) -> None:
         self.classes = classes
         self.score_threshold = score_threshold
-        self.rows: list[tuple[Objects, Objects]] = []
+        self.rows: list[tuple[Tensors, Tensors]] = []
 
     def update(self, model: nn.Module, batch: Batch) -> None:
-        scores, labels, boxes = Detector(model)(batch.images, batch.sizes)
-        for index, size in enumerate(batch.sizes):
-            found = {
-                "scores": scores[index].tolist(),
-                "labels": labels[index].tolist(),
-                "boxes": boxes[index].tolist(),
-            }
-            truth = {
-                "labels": batch.labels[index].tolist(),
-                "boxes": to_pixels(batch.boxes[index], size).tolist(),
-            }
-            self.rows.append((found, truth))
+        detector = model if isinstance(model, OnnxModel) else Detector(model)
+        scores, labels, boxes = (output.cpu() for output in detector(batch.images, batch.sizes))
+        truths = zip(batch.labels, batch.boxes, batch.sizes, strict=True)
+        for image, (classes, truth, size) in enumerate(truths):
+            found = {"scores": scores[image], "labels": labels[image], "boxes": boxes[image]}
+            expected = {"labels": classes, "boxes": to_pixels(truth, size)}
+            self.rows.append((cpu_copy(found), cpu_copy(expected)))
 
     def compute(self, gather: Gather) -> dict[str, float]:
         found, truths = zip(*gather(self.rows), strict=True)
@@ -41,10 +37,7 @@ class DetectionEvaluator(Evaluator[nn.Module, Batch]):
             backend="faster_coco_eval", class_metrics=True, sync_on_compute=False
         )
         precision.warn_on_many_detections = False
-        precision.update(
-            [as_tensors(objects) for objects in found],
-            [as_tensors(objects) for objects in truths],
-        )
+        precision.update(list(found), list(truths))
         result = precision.compute()
         indices = result["classes"].reshape(-1).tolist()
         per_class = result["map_per_class"].reshape(-1).tolist()
@@ -55,9 +48,9 @@ class DetectionEvaluator(Evaluator[nn.Module, Batch]):
         }
 
     def mistakes(self) -> list[Mistake]:
-        return [self.mistake(as_tensors(found), as_tensors(truth)) for found, truth in self.rows]
+        return [self.mistake(found, truth) for found, truth in self.rows]
 
-    def mistake(self, found: dict[str, Tensor], truth: dict[str, Tensor]) -> Mistake:
+    def mistake(self, found: Tensors, truth: Tensors) -> Mistake:
         kept = found["scores"] >= self.score_threshold
         labels, boxes = found["labels"][kept], found["boxes"][kept]
         same_class = labels[:, None] == truth["labels"]
@@ -78,8 +71,5 @@ def objects(labels: Tensor, boxes: Tensor, classes: Sequence[str]) -> Objects:
     }
 
 
-def as_tensors(objects: Objects) -> dict[str, Tensor]:
-    tensors = {name: torch.tensor(values) for name, values in objects.items()}
-    tensors["labels"] = tensors["labels"].long()
-    tensors["boxes"] = tensors["boxes"].reshape(-1, 4)
-    return tensors
+def cpu_copy(tensors: Tensors) -> Tensors:
+    return {name: tensor.cpu().clone() for name, tensor in tensors.items()}

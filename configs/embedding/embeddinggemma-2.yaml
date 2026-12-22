@@ -4,7 +4,7 @@ task:
   data:
     root: data/pairs
   model:
-    checkpoint: google/embeddinggemma-2
+    checkpoint: google/embeddinggemma-2@f9972ac22e696a105c482202646979e33e4b5a1e
     query_prompt: "task: search result | query: "
     document_prompt: "title: none | text: "
     max_length: 8192

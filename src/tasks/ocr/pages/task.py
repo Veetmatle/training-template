@@ -4,28 +4,28 @@ from pathlib import Path
 
 from torch import nn
 
-from tasks.ocr.pages.config import PageRecord
 from tasks.ocr.pages.data import Page, PageBatch, canonical_transcription
 from tasks.ocr.pages.metrics import PageEvaluator
-from tasks.ocr.records import transcription_problems, unlabelled_records
-from tasks.vision import RecordSamples
-from trainkit.contract import Objective, Samples, Task
+from tasks.ocr.records import TranscribedRecord, transcription_problems
+from tasks.ocr.text import CER_OBJECTIVE
+from tasks.vision import RecordSamples, unlabelled_records
+from trainkit.contract import Samples, Task
 from trainkit.records import DataConfig, Split
 
 
 class PagesTask[B: PageBatch, M: nn.Module](Task[Page, B, M]):
-    objective = Objective("cer", maximize=False, memorized=0.1)
+    objective = CER_OBJECTIVE
 
     def __init__(self, data: DataConfig) -> None:
         self.data = data
 
-    def records(self, split: Split) -> list[PageRecord]:
+    def records(self, split: Split) -> list[TranscribedRecord]:
         return [
             record.model_copy(update={"text": canonical_transcription(record.text)})
-            for record in self.data.load(PageRecord, split)
+            for record in self.data.load(TranscribedRecord, split)
         ]
 
-    def page(self, record: PageRecord) -> Page:
+    def page(self, record: TranscribedRecord) -> Page:
         return Page(record.picture(self.data.root), record.text, record.source, record.group)
 
     def samples(self, split: Split) -> Samples[Page]:
@@ -41,7 +41,7 @@ class PagesTask[B: PageBatch, M: nn.Module](Task[Page, B, M]):
         return PageEvaluator(self.read)
 
     def unlabelled(self, images: Sequence[Path]) -> Samples[Page]:
-        return RecordSamples(unlabelled_records(PageRecord, images), self.page)
+        return RecordSamples(unlabelled_records(TranscribedRecord, images, text=""), self.page)
 
     def predict(self, model: M, batch: B) -> list[dict[str, str]]:
         return [{"text": text} for text in self.read(model, batch)]

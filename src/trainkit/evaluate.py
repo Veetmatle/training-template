@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from itertools import chain
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import torch
 from torch import nn
@@ -19,7 +19,7 @@ from trainkit.distributed import gather, rank, world_size
 from trainkit.records import Split
 from trainkit.report import Answer, render_example, render_page, render_table
 from trainkit.runtime import autocast, place, session, to_device
-from trainkit.sampling import evaluation_loader
+from trainkit.sampling import batch_indices, evaluation_loader
 
 TEST_LEDGER = RUNS / "test_evaluations.jsonl"
 MISTAKES_FILE = "mistakes.jsonl"
@@ -63,7 +63,7 @@ def load_target(
     task, model = config.build()
     weights = target if target.is_dir() else config.init_from
     if weights:
-        load_best(weights, model)
+        load_best(weights, model, config.task)
     return task, place(task, model, device, config.runtime.precision)
 
 
@@ -75,15 +75,15 @@ def score_target(config: RunConfig[Any], target: Path, split: Split, device: tor
     metrics, evaluator = evaluate(task, model, batches, device, config.runtime.precision)
     if split is Split.TEST and rank() == 0:
         _record_test_evaluation(config, target, metrics)
-    keys = cast(list[list[tuple[int, int]]], loader.batch_sampler)
+    indices = batch_indices(loader)
     identified: list[tuple[str, Mistake]] = []
     if split is Split.VAL and (mistakes := evaluator.mistakes()):
         records = config.task.data.load(config.task.record_type, split)
-        order = [index for batch in keys for _, index in batch]
+        order = chain.from_iterable(indices)
         identified = [
             (records[index].id, mistake) for index, mistake in zip(order, mistakes, strict=True)
         ]
-    sizes = [len(batch) for batch in keys]
+    sizes = [len(batch) for batch in indices]
     warmup = int(len(sizes) > 1)
     seconds = max(marks[-1] - marks[warmup], sys.float_info.epsilon)
     return Score(
@@ -133,11 +133,7 @@ def write_report(path: Path, config: RunConfig[Any], scores: Mapping[Path, Score
             identifier,
             records[identifier].picture(config.task.data.root),
             first.mistakes[identifier].expected,
-            [
-                Answer(str(target), f"error {found.error:.3g}", found.predicted)
-                for target, score in scores.items()
-                for found in [score.mistakes[identifier]]
-            ],
+            [_answer(target, score.mistakes[identifier]) for target, score in scores.items()],
         )
         for number, identifier in enumerate(wrong[:REPORTED])
     ]
@@ -148,6 +144,10 @@ def write_report(path: Path, config: RunConfig[Any], scores: Mapping[Path, Score
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(page, encoding="utf-8")
     print(f"open {path} in a browser to see them")
+
+
+def _answer(target: Path, mistake: Mistake) -> Answer:
+    return Answer(str(target), f"error {mistake.error:.3g}", mistake.predicted)
 
 
 def score_rows(scores: Mapping[Path, Score]) -> list[list[str]]:
@@ -193,7 +193,6 @@ def _record_test_evaluation(
         "time": datetime.now(UTC).isoformat(),
         "target": str(target),
         "test_set": test_set,
-        "dataset": config.task.data.fingerprint(),
         "metrics": metrics,
     }
     TEST_LEDGER.parent.mkdir(exist_ok=True)

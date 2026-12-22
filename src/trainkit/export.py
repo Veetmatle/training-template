@@ -1,4 +1,5 @@
 import json
+import time
 from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from pathlib import Path
@@ -11,6 +12,29 @@ METADATA_FILE = "model.json"
 TOLERANCE = 1e-3
 
 type Align = Callable[[Sequence[Tensor], Sequence[Tensor]], Sequence[Tensor]]
+
+
+class OnnxModel(nn.Module):
+    def __init__(self, path: Path) -> None:
+        import onnxruntime
+
+        super().__init__()
+        self.session = onnxruntime.InferenceSession(path, providers=["CPUExecutionProvider"])
+        self.seconds: list[float] = []
+
+    def forward(self, *inputs: Tensor) -> Tensor | tuple[Tensor, ...]:
+        names = [node.name for node in self.session.get_inputs()]
+        answers = []
+        for sample in zip(*(tensor.split(1) for tensor in inputs), strict=True):
+            feeds = {name: tensor.numpy() for name, tensor in zip(names, sample, strict=True)}
+            started = time.perf_counter()
+            answers.append(self.session.run(None, feeds))
+            self.seconds.append(time.perf_counter() - started)
+        outputs = tuple(
+            torch.cat([torch.from_numpy(part) for part in parts])
+            for parts in zip(*answers, strict=True)
+        )
+        return outputs[0] if len(outputs) == 1 else outputs
 
 
 def export_onnx(

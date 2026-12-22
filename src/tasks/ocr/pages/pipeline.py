@@ -6,6 +6,7 @@ import torch
 from PIL import Image
 from transformers import AutoImageProcessor, AutoModelForObjectDetection
 
+from tasks.hub import split_revision
 from tasks.ocr.lines.charset import Charset
 from tasks.ocr.lines.config import OcrLinesConfig, PpOcrConfig
 from tasks.ocr.lines.data import pad_lines
@@ -32,10 +33,11 @@ class PageReader(LineReader):
     def __init__(self, config: PipelineConfig, lines: OcrLinesConfig) -> None:
         super().__init__()
         self.config = config
+        name, revision = split_revision(config.detector)
         self.detector = AutoModelForObjectDetection.from_pretrained(
-            config.detector, dtype=torch.float32
+            name, revision=revision, dtype=torch.float32
         )
-        self.image_processor = AutoImageProcessor.from_pretrained(config.detector)
+        self.image_processor = AutoImageProcessor.from_pretrained(name, revision=revision)
         self.charset = Charset(lines.charset)
         self.recognizer = lines.model.build(self.charset, lines.height)
         self.line_transform = LineTransform(lines.height, lines.max_width, augment=0.0)
@@ -82,5 +84,5 @@ class PipelinePagesTask(EvaluateOnlyPagesTask[PageReader]):
         lines, run = recognizer_setup(self.config.recognizer, self.data)
         reader = PageReader(self.config, lines)
         if run is not None:
-            load_best(run, reader.recognizer)
+            load_best(run, reader.recognizer, lines)
         return reader

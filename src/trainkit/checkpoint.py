@@ -18,6 +18,7 @@ from torch import nn
 from torch.optim import Optimizer
 
 from trainkit.config import RunConfig
+from trainkit.contract import TaskConfig
 from trainkit.distributed import world_size
 
 RUNS = Path("runs")
@@ -38,7 +39,7 @@ class Progress:
     best_score: float | None = None
 
 
-def create_run(config: RunConfig[Any], device: torch.device) -> Path:
+def create_run(config: RunConfig[Any], device: torch.device, dataset: str) -> Path:
     run = RUNS / config.name / f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{secrets.token_hex(3)}"
     (run / "checkpoints").mkdir(parents=True)
     settings = yaml.safe_dump(config.model_dump(mode="json"), sort_keys=False, allow_unicode=True)
@@ -50,7 +51,7 @@ def create_run(config: RunConfig[Any], device: torch.device) -> Path:
         "packages": {package.name: package.version for package in distributions()},
         "device": torch.cuda.get_device_name(device) if device.type == "cuda" else device.type,
         "world_size": world_size(),
-        "dataset": config.task.data.fingerprint(),
+        "dataset": dataset,
     }
     (run / ENVIRONMENT_FILE).write_text(json.dumps(environment, indent=2), encoding="utf-8")
     return run
@@ -60,9 +61,8 @@ def config_path(target: Path) -> Path:
     return target / CONFIG_FILE if target.is_dir() else target
 
 
-def require_same_dataset(run: Path, config: RunConfig[Any]) -> None:
-    started_with = json.loads((run / ENVIRONMENT_FILE).read_bytes())["dataset"]
-    if config.task.data.fingerprint() != started_with:
+def require_same_dataset(run: Path, dataset: str) -> None:
+    if json.loads((run / ENVIRONMENT_FILE).read_bytes())["dataset"] != dataset:
         raise ValueError(
             f"the dataset changed since {run} started: restore it, or train a new run "
             f"with init_from={run}"
@@ -81,7 +81,8 @@ def forget_metrics_after(run: Path, step: int) -> None:
     lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
     temporary = path.with_suffix(".tmp")
     temporary.write_text(
-        "".join(line for line in lines if json.loads(line)["step"] <= step), encoding="utf-8"
+        "".join(line for line in lines if line.endswith("\n") and json.loads(line)["step"] <= step),
+        encoding="utf-8",
     )
     temporary.replace(path)
 
@@ -139,19 +140,31 @@ def load_training(
     return _progress(checkpoint)
 
 
-def load_best(run: Path, model: nn.Module) -> None:
+def load_best(run: Path, model: nn.Module, task: TaskConfig) -> None:
     latest = latest_checkpoint(run)
     if latest is None:
         raise ValueError(f"{run} has no checkpoint: pass the directory of a trained run")
+    _require_same_outputs(run, task)
     best_step = _progress(latest).best_step
     best = _checkpoint_path(run, best_step) if best_step else latest
     average = best / AVERAGE_FILE
     _load_weights(model, average if average.exists() else best / MODEL_FILE)
 
 
+def _require_same_outputs(run: Path, task: TaskConfig) -> None:
+    trained = yaml.safe_load((run / CONFIG_FILE).read_text(encoding="utf-8"))["task"]
+    current = task.model_dump(mode="json")
+    for name in task.output_fields:
+        if trained.get(name) != current[name]:
+            raise ValueError(
+                f"{run} was trained with another task.{name}, so its outputs would be read "
+                f"wrongly: use the {name} from {run / CONFIG_FILE}, or train without these weights"
+            )
+
+
 def _save_weights(model: nn.Module, path: Path, skip: Set[str]) -> None:
     weights = {
-        name: tensor.cpu().clone(memory_format=torch.contiguous_format)
+        name: tensor.to("cpu", copy=True, memory_format=torch.contiguous_format)
         for name, tensor in model.state_dict().items()
         if name not in skip
     }

@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from functools import partial
 from itertools import groupby
 from math import dist
 
@@ -44,21 +45,28 @@ def is_text_column(boxes: Sequence[Box], indices: Sequence[int]) -> bool:
     return len(indices) >= COLUMN_MINIMUM_LINES and 2 * long_lines >= len(indices)
 
 
-def reading_rows(boxes: Sequence[Box], indices: Sequence[int]) -> list[list[int]]:
-    rows = rows_at_one_height(boxes, indices)
+def column_gutter(boxes: Sequence[Box], indices: Sequence[int]) -> float | None:
     gutters = []
     for edge in {boxes[index][2] for index in indices}:
         left = [index for index in indices if boxes[index][2] <= edge]
         right = [index for index in indices if boxes[index][0] >= edge]
         if is_text_column(boxes, left) and is_text_column(boxes, right):
-            gutters.append((len(indices) - len(left) - len(right), edge))
-    if not gutters:
+            crossing = len(indices) - len(left) - len(right)
+            gutters.append((crossing, edge))
+    return min(gutters)[1] if gutters else None
+
+
+def crosses_gutter(boxes: Sequence[Box], edge: float, row: Sequence[int]) -> bool:
+    return any(boxes[index][0] < edge < boxes[index][2] for index in row)
+
+
+def reading_rows(boxes: Sequence[Box], indices: Sequence[int]) -> list[list[int]]:
+    rows = rows_at_one_height(boxes, indices)
+    edge = column_gutter(boxes, indices)
+    if edge is None:
         return rows
-    _, edge = min(gutters)
     ordered: list[list[int]] = []
-    for crosses, band in groupby(
-        rows, key=lambda row: any(boxes[index][0] < edge < boxes[index][2] for index in row)
-    ):
+    for crosses, band in groupby(rows, key=partial(crosses_gutter, boxes, edge)):
         if crosses:
             ordered += band
             continue

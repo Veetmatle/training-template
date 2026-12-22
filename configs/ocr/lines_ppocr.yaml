@@ -5,7 +5,7 @@ task:
     root: data/lines
   model:
     name: ppocr
-    checkpoint: PaddlePaddle/latin_PP-OCRv5_mobile_rec_safetensors
+    checkpoint: PaddlePaddle/latin_PP-OCRv5_mobile_rec_safetensors@47901138f5f32dad06282fa88d2c672fa816d450
 optimizer:
   lr: 1.0e-4
 schedule:

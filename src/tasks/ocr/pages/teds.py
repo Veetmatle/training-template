@@ -1,8 +1,9 @@
 from collections.abc import Sequence
+from itertools import accumulate
 
 from rapidfuzz.distance import Levenshtein
 
-from tasks.ocr.pages.markup import Cell, table_rows
+from tasks.ocr.pages.markup import Cell, Table, tables
 
 type Postorder = tuple[list[Cell | str], list[int]]
 
@@ -51,10 +52,25 @@ def tree_edit_distance(one: Postorder, other: Postorder) -> float:
     return trees[-1][-1]
 
 
+def table_score(found: Table, wanted: Table) -> float:
+    one, other = postorder(found), postorder(wanted)
+    nodes = max(len(one[0]), len(other[0])) - 1
+    return 1 - tree_edit_distance(one, other) / nodes
+
+
+def best_total_in_order(fewer: Sequence[Table], more: Sequence[Table]) -> float:
+    spare = len(more) - len(fewer)
+    totals = [0.0] * (spare + 1)
+    for index, table in enumerate(fewer):
+        choices = zip(totals, more[index : index + spare + 1], strict=True)
+        paired = (total + table_score(table, partner) for total, partner in choices)
+        totals = list(accumulate(paired, max))
+    return totals[-1]
+
+
 def teds(prediction: str, reference: str) -> float | None:
-    expected = table_rows(reference)
+    expected = tables(reference)
     if not expected:
         return None
-    found, wanted = postorder(table_rows(prediction)), postorder(expected)
-    nodes = max(len(found[0]), len(wanted[0])) - 1
-    return 1 - tree_edit_distance(found, wanted) / nodes
+    fewer, more = sorted((tables(prediction), expected), key=len)
+    return best_total_in_order(fewer, more) / len(more)

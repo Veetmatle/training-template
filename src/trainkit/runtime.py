@@ -16,6 +16,7 @@ from trainkit.contract import Task
 from trainkit.distributed import process_group
 
 NVIDIA_GPUS = Path("/proc/driver/nvidia/gpus")
+LISTED_PROBLEMS = 10
 
 
 def checkpointed[*Ts, R](function: Callable[[*Ts], R], *inputs: *Ts) -> R:
@@ -93,6 +94,16 @@ def place[M: nn.Module](
 
 def one_line(error: BaseException) -> str:
     return " ".join(str(error).split())
+
+
+def described(error: BaseException) -> str:
+    return f"{type(error).__name__}: {one_line(error)}"
+
+
+def listed(items: list[str]) -> str:
+    more = len(items) - LISTED_PROBLEMS
+    suffix = f" (and {more} more)" if more > 0 else ""
+    return "; ".join(items[:LISTED_PROBLEMS]) + suffix
 
 
 def derive_seed(*parts: int) -> int:

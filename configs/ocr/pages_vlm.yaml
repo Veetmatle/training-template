@@ -5,7 +5,7 @@ task:
     root: data/pages
   model:
     name: vlm
-    checkpoint: lightonai/LightOnOCR-2-1B-base
+    checkpoint: lightonai/LightOnOCR-2-1B-base@c1bc8eb6625be7b34178ff53481b242f7b8ffcb8
     lora:
       rank: 16
       alpha: 32

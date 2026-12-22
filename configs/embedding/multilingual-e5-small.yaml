@@ -4,7 +4,7 @@ task:
   data:
     root: data/pairs
   model:
-    checkpoint: intfloat/multilingual-e5-small
+    checkpoint: intfloat/multilingual-e5-small@614241f622f53c4eeff9890bdc4f31cfecc418b3
     query_prompt: "query: "
     document_prompt: "passage: "
 optimizer:

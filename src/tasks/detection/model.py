@@ -7,14 +7,17 @@ from torchvision.ops import box_convert
 from transformers import AutoConfig, AutoModelForObjectDetection, PreTrainedModel
 
 from tasks.detection.config import DetectorConfig
+from tasks.hub import split_revision
 
 ARCHITECTURES = ("d_fine", "rt_detr", "rt_detr_v2")
 CLASS_LAYERS = ("class_embed", "enc_score_head")
 
 
 def build_detector(config: DetectorConfig, classes: Sequence[str]) -> PreTrainedModel:
+    name, revision = split_revision(config.checkpoint)
     architecture = AutoConfig.from_pretrained(
-        config.checkpoint,
+        name,
+        revision=revision,
         id2label=dict(enumerate(classes)),
         label2id={name: index for index, name in enumerate(classes)},
         anchor_image_size=None,
@@ -29,7 +32,7 @@ def build_detector(config: DetectorConfig, classes: Sequence[str]) -> PreTrained
         return AutoModelForObjectDetection.from_config(architecture)
     model = AutoModelForObjectDetection.from_config(architecture, dtype=torch.float32)
     published = AutoModelForObjectDetection.from_pretrained(
-        config.checkpoint, anchor_image_size=None, dtype=torch.float32
+        name, revision=revision, anchor_image_size=None, dtype=torch.float32
     )
     adopt_weights(model, published, classes)
     return model

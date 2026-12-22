@@ -6,7 +6,7 @@ task:
     root: data/pages
   classes: [table]
   model:
-    checkpoint: docling-project/docling-layout-heron
+    checkpoint: docling-project/docling-layout-heron@8f39ad3c0b4c58e9c2d2c84a38465abf757272d8
 
 optimizer:
   lr: 1.0e-4

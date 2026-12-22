@@ -7,6 +7,7 @@ from sentence_transformers import SentenceTransformer
 from torch import Tensor
 
 from tasks.embedding.config import EncoderConfig
+from tasks.hub import split_revision
 from trainkit.runtime import checkpointed
 
 RELOAD_TOLERANCE = 1e-4
@@ -15,8 +16,9 @@ type Features = dict[str, Any]
 
 
 def load_encoder(config: EncoderConfig) -> SentenceTransformer:
+    name, revision = split_revision(config.checkpoint)
     model = SentenceTransformer(
-        config.checkpoint, device="cpu", model_kwargs={"dtype": torch.float32}
+        name, revision=revision, device="cpu", model_kwargs={"dtype": torch.float32}
     )
     model.prompts["query"] = _prompt(model, config.query_prompt, ("query",))
     model.prompts["document"] = _prompt(
@@ -36,9 +38,9 @@ def _prompt(model: SentenceTransformer, configured: str | None, names: Sequence[
 
 
 def embed(
-    model: SentenceTransformer, chunks: Sequence[Features], checkpoint: bool = False
+    model: SentenceTransformer, chunks: Sequence[Features], recompute: bool = False
 ) -> Tensor:
-    if checkpoint:
+    if recompute:
         return torch.cat([checkpointed(_embed_chunk, model, chunk) for chunk in chunks])
     return torch.cat([_embed_chunk(model, chunk) for chunk in chunks])
 

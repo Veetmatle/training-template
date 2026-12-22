@@ -1,7 +1,8 @@
+import gc
 import os
 import random
 import sys
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import fields, is_dataclass, replace
 from pathlib import Path
@@ -96,6 +97,12 @@ def one_line(error: BaseException) -> str:
     return " ".join(str(error).split())
 
 
+def release_memory(device: torch.device) -> None:
+    gc.collect()
+    if device.type != "cpu":
+        torch.accelerator.empty_cache()
+
+
 def described(error: BaseException) -> str:
     return f"{type(error).__name__}: {one_line(error)}"
 
@@ -126,7 +133,7 @@ def to_device(value: Any, device: torch.device) -> Any:
         return value.to(device)
     if isinstance(value, tuple):
         return tuple(to_device(item, device) for item in value)
-    if isinstance(value, dict):
+    if isinstance(value, Mapping):
         return {name: to_device(item, device) for name, item in value.items()}
     if is_dataclass(value):
         moved = {item.name: to_device(getattr(value, item.name), device) for item in fields(value)}

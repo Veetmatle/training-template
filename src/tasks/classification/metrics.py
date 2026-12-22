@@ -31,6 +31,9 @@ class ClassificationEvaluator(Evaluator[nn.Module, Batch]):
             for predicted, target, _, of_truth in self.rows
         ]
 
+    def tallies(self) -> list[tuple[float, float]]:
+        return [(predicted != target, 1.0) for predicted, target, *_ in self.rows]
+
     def compute(self, gather: Gather) -> dict[str, float]:
         predictions, targets, groups, _ = zip(*gather(self.rows), strict=True)
         predicted, actual = np.array(predictions), np.array(targets)

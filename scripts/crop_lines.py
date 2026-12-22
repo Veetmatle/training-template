@@ -22,23 +22,24 @@ def crop_lines(arguments: argparse.Namespace) -> None:
     _, reader = config.build()
     if not isinstance(reader, LineReader):
         raise ValueError(f"{arguments.config}: set task.model.name to pipeline or rapidocr")
-    records = []
+    found: list[tuple[float, TranscribedRecord]] = []
     with session(config.runtime.device, config.runtime.deterministic) as device, torch.no_grad():
         reader.to(device).eval()
         for page in pages:
             image = open_image(arguments.folder / page)
-            quads, texts = reader.read_lines(image)
-            for number, line in enumerate(chain.from_iterable(reading_order(quads))):
+            lines = reader.read_lines(image)
+            order = chain.from_iterable(reading_order([line.quad for line in lines]))
+            for number, line in enumerate(lines[index] for index in order):
                 name = Path(f"{page.as_posix()}-{number:04}.png")
                 (arguments.output / name).parent.mkdir(parents=True, exist_ok=True)
-                crop_quad(image, quads[line]).save(arguments.output / name)
-                records.append(
-                    TranscribedRecord(
-                        id=name.as_posix(), group=page.parts[0], image=name, text=texts[line]
-                    )
+                crop_quad(image, line.quad).save(arguments.output / name)
+                record = TranscribedRecord(
+                    id=name.as_posix(), group=page.parts[0], image=name, text=line.text
                 )
-    write_dataset(arguments, arguments.output, records)
-    print("now correct the text of every line in its records.jsonl")
+                found.append((line.confidence, record))
+    found.sort(key=lambda item: item[0])
+    write_dataset(arguments, arguments.output, [record for _, record in found])
+    print("now correct the lines in its records.jsonl, the least certain come first")
 
 
 def main() -> None:

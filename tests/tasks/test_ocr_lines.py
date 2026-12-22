@@ -203,6 +203,16 @@ def test_metrics_of_a_polish_example() -> None:
     assert [mistake.error > 0 for mistake in mistakes] == [True, True, False]
 
 
+def test_confidence_is_per_character_and_ignores_padding() -> None:
+    frames = torch.tensor([[0.1, 0.9, 0.0], [0.6, 0.2, 0.2], [0.1, 0.1, 0.8]]).repeat(2, 1, 1)
+    (long, long_confidence), (short, short_confidence) = Charset("ab").read(
+        frames.log(), torch.tensor([3, 2])
+    )
+    assert (long, short) == ("ab", "a")
+    assert long_confidence == pytest.approx((0.9 * 0.6 * 0.8) ** 0.5)
+    assert short_confidence == pytest.approx(0.9 * 0.6)
+
+
 @pytest.mark.parametrize("architecture", ARCHITECTURES)
 def test_exported_onnx_reads_like_pytorch(architecture: str, tmp_path: Path) -> None:
     torch.manual_seed(0)
@@ -224,7 +234,8 @@ def test_exported_onnx_reads_like_pytorch(architecture: str, tmp_path: Path) -> 
 
     unlabelled = task.unlabelled([tmp_path / "0.png"])
     first = task.read(model, task.collate([val[0]]))[0]
-    assert task.predict(model, task.collate([unlabelled[0]])) == [{"text": first}]
+    [prediction] = task.predict(model, task.collate([unlabelled[0]]))
+    assert prediction.fields == {"text": first}
     exported = Charset(description["charset"])
     assert exported.decode(torch.from_numpy(logits), torch.from_numpy(lengths)) == expected
 
@@ -238,7 +249,7 @@ def test_quantize_scores_each_version_against_the_labels(
     val = task.samples(Split.VAL)
     records = [json.loads(line) for line in (tmp_path / "records.jsonl").read_text().splitlines()]
     for index, record in enumerate(item for item in records if item["split"] == Split.VAL):
-        record["text"] = task.predict(model, task.collate([val[index]]))[0]["text"]
+        record["text"] = task.predict(model, task.collate([val[index]]))[0].fields["text"]
     (tmp_path / "records.jsonl").write_text("\n".join(map(json.dumps, records)), encoding="utf-8")
     run = {"name": "lines", "task": task.config.model_dump(mode="json")}
     (tmp_path / "config.yaml").write_text(yaml.safe_dump(run), encoding="utf-8")

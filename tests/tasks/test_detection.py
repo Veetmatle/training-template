@@ -187,8 +187,8 @@ def test_predictions_for_new_images_are_record_fields(tmp_path: Path) -> None:
 
     (predicted,) = task.predict(Oracle(answers), batch)
 
-    assert predicted["labels"] == ["stamp"]
-    assert predicted["boxes"] == [pytest.approx([80, 30, 120, 70])]
+    assert predicted.fields["labels"] == ["stamp"]
+    assert predicted.fields["boxes"] == [pytest.approx([80, 30, 120, 70])]
 
 
 def test_coco_export_from_cvat_becomes_a_dataset(tmp_path: Path) -> None:

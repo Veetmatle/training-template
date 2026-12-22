@@ -6,7 +6,7 @@ from typing import Any, ClassVar, Protocol
 
 from torch import Tensor, nn
 
-from trainkit.records import DataConfig, Record, Split
+from trainkit.records import DataConfig, Record, Scan, Split
 from trainkit.schema import Config
 
 
@@ -41,6 +41,12 @@ class Mistake:
     predicted: Any
 
 
+@dataclass(frozen=True, slots=True)
+class Prediction:
+    fields: Mapping[str, Any]
+    confidence: float | None = None
+
+
 class Evaluator[M: nn.Module, B](ABC):
     @abstractmethod
     def update(self, model: M, batch: B) -> None: ...
@@ -50,6 +56,9 @@ class Evaluator[M: nn.Module, B](ABC):
 
     def mistakes(self) -> Sequence[Mistake]:
         return ()
+
+    def tallies(self) -> Sequence[tuple[float, float]]:
+        return [(mistake.error, 1.0) for mistake in self.mistakes()]
 
 
 class Task[S, B, M: nn.Module](ABC):
@@ -88,7 +97,7 @@ class Task[S, B, M: nn.Module](ABC):
     def unlabelled(self, images: Sequence[Path]) -> Samples[S]:
         raise ValueError(f"{type(self).__name__} cannot label new images")
 
-    def predict(self, model: M, batch: B) -> Sequence[Mapping[str, Any]]:
+    def predict(self, model: M, batch: B) -> Sequence[Prediction]:
         raise ValueError(f"{type(self).__name__} cannot label new images")
 
 
@@ -99,6 +108,9 @@ class TaskConfig(Config, ABC):
 
     def extra_data_files(self) -> Sequence[Path]:
         return ()
+
+    def scan(self) -> Scan:
+        return self.data.scan(self.record_type, self.extra_data_files())
 
     @abstractmethod
     def build(self) -> Task[Any, Any, Any]: ...

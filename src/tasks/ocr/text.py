@@ -126,3 +126,8 @@ class ReadingEvaluator[M: nn.Module, B: TextBatch, R: Reading](Evaluator[M, B]):
             )
             for reading in self.readings
         ]
+
+    def tallies(self) -> list[tuple[float, float]]:
+        return [
+            (reading.errors.character_edits, reading.errors.characters) for reading in self.readings
+        ]

@@ -78,7 +78,8 @@ uv run trainkit predict configs/ocr/pages_rapidocr.yaml data/scans
 ```
 
 `predict` works with any config or trained run except embeddings, and writes `records.jsonl` into the
-folder. Images in one subfolder count as one document. The scripts cover the other cases:
+folder. The images the model is least sure of come first, except with LightOnOCR-2, which gives no
+confidence. Images in one subfolder count as one document. The scripts cover the other cases:
 
 | You have | Script |
 | --- | --- |
@@ -91,8 +92,9 @@ Each one explains its arguments with `--help`.
 ## Compare with ready-made models
 
 See whether your model beats what you can already download. Every target is scored on the same
-records with the same metrics, next to its size and speed. `runs/comparison.html` shows what each one
-gets wrong.
+records with the same metrics, next to its size and speed. Below the table, `compare` says which ones
+are clearly worse than the best and which differences are too small for this much data (not for
+embeddings). `runs/comparison.html` shows what each one gets wrong.
 
 ```sh
 uv run trainkit compare runs/<name>/<id> configs/ocr/pages_rapidocr.yaml task.data.root=data/pages
@@ -106,6 +108,19 @@ uv run trainkit compare runs/<name>/<id> configs/ocr/pages_rapidocr.yaml task.da
 | Detection | Docling Heron (document layout, tables), D-FINE and RT-DETRv2 (everyday objects) |
 
 A ready-made detector only finds the classes it was trained on.
+
+## Find the best settings
+
+Separate values with commas to train every combination, several times each with `--seeds`. The table
+at the end ranks them by mean score and shows how much luck changes it.
+
+```sh
+uv run trainkit sweep configs/ocr/lines_crnn.yaml task.model.name=crnn,svtr optimizer.lr=5e-4,1e-3 \
+  --seeds 3 loop.patience=5
+```
+
+`loop.patience=5` ends a training after five evaluations without improvement, here and in `train`.
+Add `--resume` to continue an interrupted sweep.
 
 ## Smaller models
 
@@ -158,23 +173,22 @@ Image paths are relative to the data folder and boxes are `x1, y1, x2, y2` in pi
 | Another pretrained model | change `task.model.checkpoint` and its `@sha`, which pins the revision (without one: the latest) |
 | To find tables, stamps or signatures | use `detection` and list them in `task.classes` |
 | To start from the weights of an earlier run | add `init_from=runs/<name>/<id>`, with the same model and classes |
-| A new architecture | add its file to the task's folder and connect it in the task's `config.py` or `model.py` |
-| A new task | add a folder in `src/tasks/` and register it in `src/tasks/__init__.py`; `tests/engine/toy.py` is the smallest example |
+| A new architecture or a new task | follow [docs/extending.md](docs/extending.md), it has a complete example of both |
 | To classify photos instead of documents | set `task.published_crop=true` to crop to the centre |
 
 ```text
 configs/        one YAML per experiment
 data/           your datasets, not tracked by git
 runs/           checkpoints and metrics, not tracked by git
-scripts/        demo data, line cropping, label import and quantisation
+scripts/        demo data, line cropping, label import, quantisation
 src/trainkit/   the engine, shared by every task
 src/tasks/      one folder per task: config, data, model, metrics
 ```
 
 ## Good to know
 
-- Runs on Linux with an NVIDIA GPU (driver 580 or newer), on Apple Silicon and on CPU. CUDA and
-  multi-GPU training are implemented but not yet tested on real hardware.
+- Runs on Linux with an NVIDIA GPU (driver 580 or newer), on Apple Silicon and on CPU. On Windows use
+  WSL2. CUDA and multi-GPU training are implemented but not yet tested on real hardware.
 - Several GPUs: `uv run torchrun --master-addr 127.0.0.1 --master-port 29500 --nproc-per-node 2
   --no-python trainkit train <config>`.
 - RapidOCR and the PP-OCR pipeline only read. To improve the pipeline, train `ocr_lines` and set

@@ -1,4 +1,4 @@
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Sequence
 from functools import partial
 from pathlib import Path
 from typing import ClassVar
@@ -27,7 +27,7 @@ from tasks.vision import (
     label_problems,
     unlabelled_records,
 )
-from trainkit.contract import Loss, Objective, Task
+from trainkit.contract import Loss, Objective, Prediction, Task
 from trainkit.export import ONNX_FILE, export_onnx, write_metadata
 from trainkit.records import Split
 
@@ -105,9 +105,12 @@ class ClassificationTask(Task[Sample, Batch, nn.Module]):
     def evaluator(self) -> ClassificationEvaluator:
         return ClassificationEvaluator(self.config.classes)
 
-    def predict(self, model: nn.Module, batch: Batch) -> list[Mapping[str, str]]:
-        indices = model(batch.images).argmax(dim=-1).tolist()
-        return [{"label": self.config.classes[index]} for index in indices]
+    def predict(self, model: nn.Module, batch: Batch) -> list[Prediction]:
+        confidences, indices = model(batch.images).float().softmax(dim=-1).max(dim=-1)
+        return [
+            Prediction({"label": self.config.classes[index]}, confidence)
+            for index, confidence in zip(indices.tolist(), confidences.tolist(), strict=True)
+        ]
 
     def lr_scale(self, parameter: str) -> float:
         if parameter.startswith(self.head_prefixes) or not self.config.model.pretrained:

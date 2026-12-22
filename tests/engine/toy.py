@@ -17,7 +17,16 @@ from torch.nn.functional import cross_entropy, normalize, pad
 
 from trainkit import cli
 from trainkit.config import RunConfig
-from trainkit.contract import Evaluator, Gather, Loss, Mistake, Objective, Task, TaskConfig
+from trainkit.contract import (
+    Evaluator,
+    Gather,
+    Loss,
+    Mistake,
+    Objective,
+    Prediction,
+    Task,
+    TaskConfig,
+)
 from trainkit.distributed import gather_with_gradient, rank
 from trainkit.records import CARD_FILE, RECORDS_FILE, DatasetCard, Record, Split
 from trainkit.schema import Config
@@ -130,6 +139,9 @@ class ToyEvaluator(Evaluator[ToyModel, Batch]):
     def mistakes(self) -> list[Mistake]:
         return [Mistake(error / length, length, error) for error, length in self.rows]
 
+    def tallies(self) -> list[tuple[float, float]]:
+        return self.rows
+
 
 class ToyTask(Task[tuple[Tensor, Tensor], Batch, ToyModel]):
     objective = Objective("mse", maximize=False, memorized=0.1)
@@ -171,8 +183,9 @@ class ToyTask(Task[tuple[Tensor, Tensor], Batch, ToyModel]):
         sizes = (path.stat().st_size for path in images)
         return [(torch.ones(size, FEATURES), torch.zeros(size)) for size in sizes]
 
-    def predict(self, model: ToyModel, batch: Batch) -> list[dict[str, int]]:
-        return [{"length": length} for length in batch.mask.sum(1).tolist()]
+    def predict(self, model: ToyModel, batch: Batch) -> list[Prediction]:
+        lengths = batch.mask.sum(1).tolist()
+        return [Prediction({"length": length}, 1 / length) for length in lengths]
 
     def evaluator(self) -> ToyEvaluator:
         return ToyEvaluator()

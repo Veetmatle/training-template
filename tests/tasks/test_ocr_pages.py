@@ -28,6 +28,7 @@ from tasks.ocr.pages.metrics import PageEvaluator
 from tasks.ocr.pages.teds import teds
 from tasks.ocr.pages.vlm import VlmBatch, VlmPagesTask
 from tasks.ocr.records import TranscribedRecord
+from trainkit.contract import Prediction
 from trainkit.records import DataConfig, Split
 
 ROOT = Path(__file__).parents[2]
@@ -261,7 +262,7 @@ def test_an_unlabelled_page_is_read_with_the_same_prompt(tmp_path: Path) -> None
 
     labelled = batch_of(task, 0)
     assert batch.prompt["input_ids"].tolist() == labelled.prompt["input_ids"].tolist()
-    assert task.predict(model, batch) == [{"text": task.read(model, labelled)[0]}]
+    assert task.predict(model, batch) == [Prediction({"text": task.read(model, labelled)[0]})]
 
 
 def test_teds_counts_lost_rows_and_swapped_cells() -> None:
@@ -303,7 +304,7 @@ def test_cropped_lines_are_a_dataset_in_reading_order(
     runpy.run_path(str(script), run_name="__main__")
 
     data = DataConfig(root=tmp_path / "lines")
-    records = data.read(TranscribedRecord)
+    records = sorted(data.read(TranscribedRecord), key=lambda record: record.id)
     assert data.card().licence == "own"
     assert [(record.group, record.id) for record in records] == [
         ("march", "march/first.png-0000.png"),

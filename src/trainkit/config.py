@@ -37,6 +37,7 @@ class LoopConfig(Config):
     clip_norm: PositiveFloat = 1.0
     ema_decay: float | None = Field(None, gt=0, lt=1)
     evaluate_every: PositiveInt = 500
+    patience: PositiveInt | None = None
     log_every: PositiveInt = 20
 
     @model_validator(mode="after")

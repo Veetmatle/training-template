@@ -77,8 +77,17 @@ class LabelledImageConfig(TaskConfig):
         return classes
 
 
+def unknown_labels(labels: Iterable[str], classes: Sequence[str], split: Split) -> Iterator[str]:
+    if unknown := sorted(set(labels) - set(classes)):
+        yield (
+            f"the {split} split has labels missing from task.classes: "
+            f"{json.dumps(unknown, ensure_ascii=False)}; add them there or fix the records"
+        )
+
+
 def label_problems(labels: Iterable[str], classes: Sequence[str], split: Split) -> Iterator[str]:
     found = set(labels)
+    yield from unknown_labels(found, classes, split)
     if split is Split.TRAIN and (unseen := [name for name in classes if name not in found]):
         yield (
             f"classes without training examples: {json.dumps(unseen, ensure_ascii=False)}; "
@@ -87,9 +96,6 @@ def label_problems(labels: Iterable[str], classes: Sequence[str], split: Split) 
 
 
 def class_indices(labels: Iterable[str], classes: Sequence[str], split: Split) -> dict[str, int]:
-    if unknown := sorted(set(labels) - set(classes)):
-        raise ValueError(
-            f"the {split} split has labels missing from task.classes: "
-            f"{json.dumps(unknown, ensure_ascii=False)}; add them there or fix the records"
-        )
+    for problem in unknown_labels(labels, classes, split):
+        raise ValueError(problem)
     return {name: index for index, name in enumerate(classes)}

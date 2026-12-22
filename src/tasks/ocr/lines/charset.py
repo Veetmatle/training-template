@@ -1,6 +1,8 @@
+import math
 import string
 from itertools import pairwise
 
+import torch
 from torch import Tensor
 
 from tasks.ocr import POLISH_DIACRITICS
@@ -45,6 +47,15 @@ class Charset:
                 if index != BLANK
             )
             for path, length in zip(paths, lengths.tolist(), strict=True)
+        ]
+
+    def read(self, logits: Tensor, lengths: Tensor) -> list[tuple[str, float]]:
+        best = logits.float().log_softmax(dim=-1).amax(dim=-1)
+        padding = torch.arange(best.shape[1], device=best.device) >= lengths[:, None]
+        totals = best.masked_fill(padding, 0).sum(dim=1).tolist()
+        return [
+            (text, math.exp(total / max(len(text), 1)))
+            for text, total in zip(self.decode(logits, lengths), totals, strict=True)
         ]
 
 

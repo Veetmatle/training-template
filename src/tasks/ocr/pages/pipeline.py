@@ -12,7 +12,7 @@ from tasks.ocr.lines.config import OcrLinesConfig, PpOcrConfig
 from tasks.ocr.lines.data import pad_lines
 from tasks.ocr.lines.transforms import LineTransform
 from tasks.ocr.pages.config import PipelineConfig
-from tasks.ocr.pages.evaluate_only import EvaluateOnlyPagesTask, LineReader
+from tasks.ocr.pages.evaluate_only import EvaluateOnlyPagesTask, LineReader, ReadLine
 from tasks.ocr.pages.layout import Quad, crop_quad
 from trainkit.checkpoint import CONFIG_FILE, load_best
 from trainkit.config import RunConfig, load_config
@@ -43,9 +43,10 @@ class PageReader(LineReader):
         self.line_transform = LineTransform(lines.height, lines.max_width, augment=0.0)
         self.padded_width = lines.model.padded_width
 
-    def read_lines(self, image: Image.Image) -> tuple[list[Quad], list[str]]:
+    def read_lines(self, image: Image.Image) -> list[ReadLine]:
         quads = self.detect(image)
-        return quads, self.recognize([crop_quad(image, quad) for quad in quads])
+        read = self.recognize([crop_quad(image, quad) for quad in quads])
+        return [ReadLine(quad, *line) for quad, line in zip(quads, read, strict=True)]
 
     def detect(self, image: Image.Image) -> list[Quad]:
         inputs = self.image_processor(images=image, return_tensors="pt")
@@ -62,17 +63,17 @@ class PageReader(LineReader):
         )
         return found["boxes"].tolist()
 
-    def recognize(self, crops: Sequence[Image.Image]) -> list[str]:
+    def recognize(self, crops: Sequence[Image.Image]) -> list[tuple[str, float]]:
         lines = [self.line_transform(crop) for crop in crops]
         device = next(self.recognizer.parameters()).device
         by_width = sorted(range(len(lines)), key=lambda index: lines[index].shape[-1])
-        texts = [""] * len(lines)
+        read = [("", 0.0)] * len(lines)
         for indices in batched(by_width, LINES_PER_BATCH):
             images, widths = pad_lines([lines[index] for index in indices], self.padded_width)
-            decoded = self.charset.decode(*self.recognizer(images.to(device), widths.to(device)))
-            for index, text in zip(indices, decoded, strict=True):
-                texts[index] = text
-        return texts
+            found = self.charset.read(*self.recognizer(images.to(device), widths.to(device)))
+            for index, line in zip(indices, found, strict=True):
+                read[index] = line
+        return read
 
 
 class PipelinePagesTask(EvaluateOnlyPagesTask[PageReader]):

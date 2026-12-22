@@ -23,7 +23,7 @@ from tasks.ocr.lines.transforms import (
 from tasks.ocr.records import TranscribedRecord, image_size, transcription_problems
 from tasks.ocr.text import CER_OBJECTIVE, Reading, ReadingEvaluator, normalize_text, score_text
 from tasks.vision import unlabelled_records
-from trainkit.contract import Loss, Task
+from trainkit.contract import Loss, Prediction, Task
 from trainkit.export import ONNX_FILE, export_onnx, write_metadata
 from trainkit.records import Split
 from trainkit.runtime import listed
@@ -110,8 +110,9 @@ class OcrLinesTask(Task[Line, LineBatch, Recognizer]):
         records = unlabelled_records(TranscribedRecord, images, text="")
         return LineDataset(records, self.config.data.root, transform)
 
-    def predict(self, model: Recognizer, batch: LineBatch) -> list[dict[str, str]]:
-        return [{"text": text} for text in self.read(model, batch)]
+    def predict(self, model: Recognizer, batch: LineBatch) -> list[Prediction]:
+        read = self.charset.read(*model(batch.images, batch.widths))
+        return [Prediction({"text": text}, confidence) for text, confidence in read]
 
     def input_width(self, size: tuple[int, int]) -> int:
         width, height = size

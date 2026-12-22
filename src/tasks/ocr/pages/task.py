@@ -9,7 +9,7 @@ from tasks.ocr.pages.metrics import PageEvaluator
 from tasks.ocr.records import TranscribedRecord, transcription_problems
 from tasks.ocr.text import CER_OBJECTIVE
 from tasks.vision import RecordSamples, unlabelled_records
-from trainkit.contract import Samples, Task
+from trainkit.contract import Prediction, Samples, Task
 from trainkit.records import DataConfig, Split
 
 
@@ -43,8 +43,8 @@ class PagesTask[B: PageBatch, M: nn.Module](Task[Page, B, M]):
     def unlabelled(self, images: Sequence[Path]) -> Samples[Page]:
         return RecordSamples(unlabelled_records(TranscribedRecord, images, text=""), self.page)
 
-    def predict(self, model: M, batch: B) -> list[dict[str, str]]:
-        return [{"text": text} for text in self.read(model, batch)]
+    def predict(self, model: M, batch: B) -> list[Prediction]:
+        return [Prediction({"text": text}) for text in self.read(model, batch)]
 
     def problems(self, split: Split) -> Iterator[str]:
         yield from transcription_problems(self.records(split), self.data.root, split)

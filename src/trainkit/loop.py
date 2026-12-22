@@ -133,10 +133,10 @@ def require_whole_batches(task: Task[Any, Any, Any], loop: LoopConfig) -> None:
 
 def train(config: RunConfig[Any], run: Path | None = None) -> None:
     with session(config.runtime.device, config.runtime.deterministic) as device:
-        _fit(config, device, run)
+        fit(config, device, run)
 
 
-def _fit(config: RunConfig[Any], device: torch.device, run: Path | None) -> None:
+def fit(config: RunConfig[Any], device: torch.device, run: Path | None) -> tuple[Path, Progress]:
     main = distributed.rank() == 0
     task, model = config.build()
     require_whole_batches(task, config.loop)
@@ -179,6 +179,8 @@ def _fit(config: RunConfig[Any], device: torch.device, run: Path | None) -> None
 
         results: list[StepResult] = []
         for step in range(progress.step, total):
+            if _stalled(progress, config.loop):
+                break
             done = step + 1
             factor = learning_rate_factor(config.schedule, step, total)
             set_learning_rate(optimizers, factor)
@@ -202,20 +204,22 @@ def _fit(config: RunConfig[Any], device: torch.device, run: Path | None) -> None
                 if _improves(score, progress.best_score, task.objective):
                     progress = replace(progress, best_step=done, best_score=score)
             progress = replace(progress, step=done)
-            improved = progress.best_step == done
-            if main and (improved or done % config.checkpoint.every == 0 or done == total):
+            due = progress.best_step == done or done % config.checkpoint.every == 0
+            if main and (due or done == total or _stalled(progress, config.loop)):
                 save_checkpoint(
                     run, progress, model, average, optimizers, config.checkpoint.keep_last
                 )
     if main:
+        ending = f"stopped early at step {progress.step}" if progress.step < total else "finished"
         print(
-            f"finished {run}: best val/{task.objective.metric} {progress.best_score} "
+            f"{ending} {run}: best val/{task.objective.metric} {progress.best_score} "
             f"at step {progress.best_step}"
         )
+    return run, progress
 
 
 def _checked_fingerprint(config: RunConfig[Any], run: Path | None) -> str:
-    scan = config.task.data.scan(config.task.record_type, config.task.extra_data_files())
+    scan = config.task.scan()
     if run is not None:
         require_same_dataset(run, scan.fingerprint)
     if scan.problems:
@@ -237,6 +241,12 @@ def _summary(results: list[StepResult], batch_size: int) -> dict[str, float]:
         / sum(result.seconds for result in results),
         "train/data_wait": waiting_share(results),
     }
+
+
+def _stalled(progress: Progress, loop: LoopConfig) -> bool:
+    if loop.patience is None:
+        return False
+    return progress.step - progress.best_step >= loop.patience * loop.evaluate_every
 
 
 def _improves(score: float, best: float | None, objective: Objective) -> bool:

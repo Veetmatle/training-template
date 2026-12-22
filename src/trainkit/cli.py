@@ -17,6 +17,7 @@ from trainkit.predict import predict_folder
 from trainkit.preflight import check
 from trainkit.records import Split
 from trainkit.runtime import one_line
+from trainkit.sweep import sweep
 
 USER_ERRORS = (ValueError, OSError, ImportError, FloatingPointError, yaml.YAMLError)
 
@@ -37,7 +38,7 @@ def main(run_type: RunType, argv: Sequence[str] | None = None) -> None:
         raise SystemExit(f"error: {error}: run `uv sync --all-extras`") from error
     except KeyboardInterrupt as error:
         raise SystemExit(
-            "interrupted: a training run continues with `trainkit resume <run>`"
+            "interrupted: continue a run with `trainkit resume <run>`, a sweep with --resume"
         ) from error
     except USER_ERRORS as error:
         raise SystemExit(f"error: {one_line(error)}") from error
@@ -55,6 +56,12 @@ def _train(arguments: argparse.Namespace, run_type: RunType) -> None:
 
 def _resume(arguments: argparse.Namespace, run_type: RunType) -> None:
     train(load_config(arguments.run / CONFIG_FILE, [], run_type), arguments.run)
+
+
+def _sweep(arguments: argparse.Namespace, run_type: RunType) -> None:
+    load = partial(load_config, arguments.config, run_type=run_type)
+    if not sweep(arguments.overrides, load, arguments.seeds, arguments.resume):
+        raise SystemExit(1)
 
 
 def _evaluate(arguments: argparse.Namespace, run_type: RunType) -> None:
@@ -118,6 +125,16 @@ def _parser() -> argparse.ArgumentParser:
     resuming.add_argument("run", type=Path)
     resuming.set_defaults(command=_resume)
 
+    sweeping = commands.add_parser(
+        "sweep", help="train every combination of comma-separated settings and rank them"
+    )
+    sweeping.add_argument("config", type=Path)
+    sweeping.add_argument("--seeds", type=int, default=1, help="trainings per combination")
+    sweeping.add_argument(
+        "--resume", action="store_true", help="continue an interrupted sweep with the same settings"
+    )
+    sweeping.set_defaults(command=_sweep)
+
     evaluating = commands.add_parser(
         "evaluate", help="score a trained run, or a config without any training"
     )
@@ -155,6 +172,6 @@ def _parser() -> argparse.ArgumentParser:
     exporting.add_argument("--output", type=Path)
     exporting.set_defaults(command=_export)
 
-    for command in (checking, training, evaluating, predicting):
+    for command in (checking, training, sweeping, evaluating, predicting):
         command.add_argument("overrides", nargs="*", metavar="key=value")
     return parser

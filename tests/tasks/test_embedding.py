@@ -1,5 +1,6 @@
 import json
 import math
+from itertools import chain
 from pathlib import Path
 from typing import Any, cast
 
@@ -28,6 +29,7 @@ from tasks.embedding.loss import contrastive_loss
 from tasks.embedding.metrics import RetrievalEvaluator, ranking_scores
 from tasks.embedding.model import embed
 from trainkit.records import Split
+from trainkit.runtime import to_device
 
 WORDS = ["[PAD]", "[UNK]", "[CLS]", "[SEP]", "query", "passage", ":", *map(str, range(20))]
 
@@ -169,6 +171,10 @@ def test_export_embeds_like_training_and_every_trained_parameter_gets_gradients(
     tmp_path: Path, kind: str
 ) -> None:
     task, model, batch = build(tmp_path, kind, matryoshka_dimensions=[8], symmetric=True)
+    moved = to_device(batch, torch.device("meta"))
+    features = [chunk for side in (moved.queries, moved.documents) for chunk in side.chunks]
+    values = chain.from_iterable(chunk.values() for chunk in features)
+    assert {value.device.type for value in values if isinstance(value, torch.Tensor)} == {"meta"}
     trained = gradients(task, model.train(), batch)
     task.export(model.eval(), tmp_path / "export")
     reloaded = SentenceTransformer(str(tmp_path / "export"), device="cpu")

@@ -48,6 +48,9 @@ def evaluate(
     return metrics, evaluator
 
 
+type Tally = tuple[str, float, float]
+
+
 @dataclass(frozen=True, slots=True)
 class Score:
     objective: Objective
@@ -55,6 +58,7 @@ class Score:
     parameters: int
     samples_per_second: float
     mistakes: Mapping[str, Mistake]
+    tallies: Mapping[str, Tally]
 
 
 def load_target(
@@ -76,13 +80,15 @@ def score_target(config: RunConfig[Any], target: Path, split: Split, device: tor
     if split is Split.TEST and rank() == 0:
         _record_test_evaluation(config, target, metrics)
     indices = batch_indices(loader)
-    identified: list[tuple[str, Mistake]] = []
-    if split is Split.VAL and (mistakes := evaluator.mistakes()):
+    identified: list[tuple[str, Mistake, Tally]] = []
+    if mistakes := evaluator.mistakes():
         records = config.task.data.load(config.task.record_type, split)
-        order = chain.from_iterable(indices)
+        order = (records[index] for index in chain.from_iterable(indices))
         identified = [
-            (records[index].id, mistake) for index, mistake in zip(order, mistakes, strict=True)
+            (record.id, mistake, (record.group, *tally))
+            for record, mistake, tally in zip(order, mistakes, evaluator.tallies(), strict=True)
         ]
+    found = gather(identified)
     sizes = [len(batch) for batch in indices]
     warmup = int(len(sizes) > 1)
     seconds = max(marks[-1] - marks[warmup], sys.float_info.epsilon)
@@ -91,7 +97,8 @@ def score_target(config: RunConfig[Any], target: Path, split: Split, device: tor
         metrics,
         sum(parameter.numel() for parameter in model.parameters()),
         world_size() * sum(sizes[warmup:]) / seconds,
-        dict(gather(identified)),
+        {identifier: mistake for identifier, mistake, _ in found},
+        {identifier: tally for identifier, _, tally in found},
     )
 
 
@@ -110,7 +117,7 @@ def evaluate_target(config: RunConfig[Any], target: Path, split: Split) -> None:
         if rank() == 0:
             for name, value in score.metrics.items():
                 print(f"{split}/{name} {value:.6g}")
-            if score.mistakes:
+            if split is Split.VAL and score.mistakes:
                 directory = target if target.is_dir() else RUNS / config.name
                 _write_mistakes(directory / MISTAKES_FILE, score.mistakes)
                 write_report(directory / REPORT_FILE, config, {target: score})
@@ -150,18 +157,21 @@ def _answer(target: Path, mistake: Mistake) -> Answer:
     return Answer(str(target), f"error {mistake.error:.3g}", mistake.predicted)
 
 
+def ranked(scores: Mapping[Path, Score]) -> list[Path]:
+    def worst_last(target: Path) -> tuple[bool, float]:
+        objective = scores[target].objective
+        value = scores[target].metrics[objective.metric]
+        return math.isnan(value), -value if objective.maximize else value
+
+    return sorted(scores, key=worst_last)
+
+
 def score_rows(scores: Mapping[Path, Score]) -> list[list[str]]:
     objective = next(iter(scores.values())).objective
     measured = chain.from_iterable(score.metrics for score in scores.values())
     names = list(dict.fromkeys([objective.metric, *measured]))
-    sign = -1 if objective.maximize else 1
-
-    def worst_last(target: Path) -> tuple[bool, float]:
-        value = scores[target].metrics[objective.metric]
-        return math.isnan(value), sign * value
-
     rows = [["target", *names, "params", "samples/s"]]
-    for target in sorted(scores, key=worst_last):
+    for target in ranked(scores):
         score = scores[target]
         rows.append(
             [

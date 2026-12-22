@@ -22,7 +22,7 @@ from tasks.detection.data import (
 from tasks.detection.metrics import DetectionEvaluator, objects
 from tasks.detection.model import Detector, build_detector, match_detections
 from tasks.vision import RecordSamples, class_indices, label_problems, unlabelled_records
-from trainkit.contract import Loss, Objective, Task
+from trainkit.contract import Loss, Objective, Prediction, Task
 from trainkit.export import ONNX_FILE, export_onnx, write_metadata
 from trainkit.records import Split
 
@@ -78,12 +78,13 @@ class DetectionTask(Task[Sample, Batch, PreTrainedModel]):
     def evaluator(self) -> DetectionEvaluator:
         return DetectionEvaluator(self.config.classes, self.config.score_threshold)
 
-    def predict(self, model: PreTrainedModel, batch: Batch) -> list[Mapping[str, list]]:
+    def predict(self, model: PreTrainedModel, batch: Batch) -> list[Prediction]:
         scores, labels, boxes = Detector(model)(batch.images, batch.sizes)
         kept = scores >= self.config.score_threshold
+        confidences = (scores - self.config.score_threshold).abs().amin(dim=-1).tolist()
         return [
-            objects(labels[index][mask], boxes[index][mask], self.config.classes)
-            for index, mask in enumerate(kept)
+            Prediction(objects(labels[index][mask], boxes[index][mask], self.config.classes), sure)
+            for index, (mask, sure) in enumerate(zip(kept, confidences, strict=True))
         ]
 
     def lr_scale(self, parameter: str) -> float:

@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from statistics import fmean
 from typing import ClassVar
 
 from PIL import Image
@@ -10,7 +11,7 @@ from torch import nn
 from tasks.ocr.pages.data import Page, PageBatch
 from tasks.ocr.pages.layout import Quad, join_in_reading_order
 from tasks.ocr.pages.task import PagesTask
-from trainkit.contract import Loss, Samples
+from trainkit.contract import Loss, Prediction, Samples
 from trainkit.records import Split
 
 CANNOT_TRAIN = (
@@ -29,12 +30,24 @@ class ImageBatch(PageBatch):
     images: tuple[Image.Image, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class ReadLine:
+    quad: Quad
+    text: str
+    confidence: float
+
+
 class LineReader(nn.Module, ABC):
     @abstractmethod
-    def read_lines(self, image: Image.Image) -> tuple[Sequence[Quad], Sequence[str]]: ...
+    def read_lines(self, image: Image.Image) -> list[ReadLine]: ...
 
-    def forward(self, images: Sequence[Image.Image]) -> list[str]:
-        return [join_in_reading_order(*self.read_lines(image)) for image in images]
+    def forward(self, images: Sequence[Image.Image]) -> list[Prediction]:
+        return [read_page(self.read_lines(image)) for image in images]
+
+
+def read_page(lines: Sequence[ReadLine]) -> Prediction:
+    text = join_in_reading_order([line.quad for line in lines], [line.text for line in lines])
+    return Prediction({"text": text}, fmean(line.confidence for line in lines) if lines else 0.0)
 
 
 class EvaluateOnlyPagesTask[M: LineReader](PagesTask[ImageBatch, M]):
@@ -57,6 +70,9 @@ class EvaluateOnlyPagesTask[M: LineReader](PagesTask[ImageBatch, M]):
         raise ValueError(CANNOT_TRAIN)
 
     def read(self, model: M, batch: ImageBatch) -> list[str]:
+        return [prediction.fields["text"] for prediction in self.predict(model, batch)]
+
+    def predict(self, model: M, batch: ImageBatch) -> list[Prediction]:
         return model(batch.images)
 
     def export(self, model: M, directory: Path) -> None:

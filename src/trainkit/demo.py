@@ -40,8 +40,8 @@ class Reader:
         started = perf_counter()
         batch = self.task.collate([self.task.unlabelled([path])[0]])
         with torch.inference_mode(), autocast(self.device, self.precision):
-            [fields] = self.task.predict(self.model, to_device(batch, self.device))
-        return Answer(self.source, f"{perf_counter() - started:.2f} s", _shown(fields))
+            [prediction] = self.task.predict(self.model, to_device(batch, self.device))
+        return Answer(self.source, f"{perf_counter() - started:.2f} s", _shown(prediction.fields))
 
 
 def _shown(fields: Mapping[str, Any]) -> Any:

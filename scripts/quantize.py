@@ -125,7 +125,7 @@ def score(task: Task[Any, Any, Any], path: Path, batches: Iterable[Any]) -> Scor
     model = OnnxModel(path)
     metrics, _ = evaluate(task, model, batches, torch.device("cpu"), "fp32")
     timed = model.seconds[1:] or model.seconds
-    return Score(task.objective, metrics, 0, len(timed) / sum(timed), {})
+    return Score(task.objective, metrics, 0, len(timed) / sum(timed), {}, {})
 
 
 def table(scores: Mapping[Path, Score], sizes: Mapping[str, int]) -> list[list[str]]:

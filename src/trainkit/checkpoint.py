@@ -57,12 +57,27 @@ def create_run(config: RunConfig[Any], device: torch.device, dataset: str) -> Pa
     return run
 
 
+def find_run(config: RunConfig[Any]) -> Path | None:
+    settings = config.model_dump(mode="json")
+    dataset = config.task.scan().fingerprint
+    for environment in sorted((RUNS / config.name).glob(f"*/{ENVIRONMENT_FILE}"), reverse=True):
+        run = environment.parent
+        saved = yaml.safe_load((run / CONFIG_FILE).read_text(encoding="utf-8"))
+        if saved == settings and _dataset_of(run) == dataset:
+            return run
+    return None
+
+
 def config_path(target: Path) -> Path:
     return target / CONFIG_FILE if target.is_dir() else target
 
 
+def _dataset_of(run: Path) -> str:
+    return json.loads((run / ENVIRONMENT_FILE).read_bytes())["dataset"]
+
+
 def require_same_dataset(run: Path, dataset: str) -> None:
-    if json.loads((run / ENVIRONMENT_FILE).read_bytes())["dataset"] != dataset:
+    if _dataset_of(run) != dataset:
         raise ValueError(
             f"the dataset changed since {run} started: restore it, or train a new run "
             f"with init_from={run}"

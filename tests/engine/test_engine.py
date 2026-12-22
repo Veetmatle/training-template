@@ -213,9 +213,10 @@ def test_accumulation_matches_full_batch_and_runs_compare(
     capsys.readouterr()
     with pytest.raises(SystemExit):
         cli.main(toy.ToyRun, ["compare", full, "missing.yaml", accumulated, "--split", "test"])
-    header, *rows, failed = capsys.readouterr().out.splitlines()[-4:]
+    header, *rows, difference, failed = capsys.readouterr().out.splitlines()[-5:]
     assert header.split() == ["target", "mse", "samples", "params", "samples/s"]
     assert {row.split()[0] for row in rows} == {full, accumulated}
+    assert difference.endswith("too few groups to tell (20 needed)")
     assert failed.startswith("failed  missing.yaml: FileNotFoundError")
 
     (other := tmp_path / "other").mkdir()
@@ -320,7 +321,7 @@ def test_predict_writes_a_dataset_to_correct(
     cli.main(toy.ToyRun, command)
     assert rows(folder / RECORDS_FILE) == [
         {"id": name, "group": group, "image": name, "length": sizes[name]}
-        for name, group in (("b.png", "b.png"), ("doc/1.png", "doc"), ("doc/2.JPG", "doc"))
+        for name, group in (("doc/2.JPG", "doc"), ("b.png", "b.png"), ("doc/1.png", "doc"))
     ]
     with pytest.raises(SystemExit, match="never overwritten"):
         cli.main(toy.ToyRun, command)

@@ -76,19 +76,16 @@ def _check_data(report: _Report, config: RunConfig[Any], task: Task[Any, Any, An
         card = config.task.data.card()
         report.add(True, f"dataset {card.name} from {card.origin}, licence {card.licence}")
     with report.stage("records"):
-        problems = config.task.data.scan(config.task.record_type).problems
+        problems = config.task.scan().problems
         report.add(not problems, listed(problems) if problems else "records are consistent")
     for split in _splits_to_check(config, task):
         with report.stage(f"{split} split"):
-            if task.trainable:
-                samples = task.samples(split)
-                task.collate([samples[0]])
-                size = f"{len(samples)} samples"
-            else:
-                size = f"{len(config.task.data.load(config.task.record_type, split))} records"
+            size = len(config.task.data.load(config.task.record_type, split))
             problems = list(task.problems(split))
+            if task.trainable and not problems:
+                task.collate([task.samples(split)[0]])
             details = f": {listed(problems)}" if problems else ""
-            report.add(not problems, f"{split} split has {size}{details}")
+            report.add(not problems, f"{split} split has {size} records{details}")
 
 
 def _splits_to_check(config: RunConfig[Any], task: Task[Any, Any, Any]) -> list[Split]:

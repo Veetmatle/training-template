@@ -1,0 +1,17 @@
+name: ocr_pages_vlm
+task:
+  name: ocr_pages
+  data:
+    root: data/pages
+  model:
+    name: vlm
+    checkpoint: lightonai/LightOnOCR-2-1B-base
+    lora:
+      rank: 16
+      alpha: 32
+optimizer:
+  lr: 1.0e-4
+loop:
+  epochs: 3
+  batch_size: 8
+  accumulate: 4

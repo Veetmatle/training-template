@@ -1,0 +1,18 @@
+name: embedding_embeddinggemma_2
+task:
+  name: embedding
+  data:
+    root: data/pairs
+  model:
+    checkpoint: google/embeddinggemma-2
+    query_prompt: "task: search result | query: "
+    document_prompt: "title: none | text: "
+    max_length: 8192
+  chunk_size: 8
+optimizer:
+  lr: 2.0e-5
+schedule:
+  warmup: 0.1
+loop:
+  epochs: 3
+  batch_size: 32

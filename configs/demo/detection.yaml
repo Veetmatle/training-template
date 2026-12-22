@@ -1,0 +1,22 @@
+name: demo_detection
+task:
+  name: detection
+  data:
+    root: data/demo/detection
+  classes: [circle, square, triangle]
+  model:
+    checkpoint: configs/demo/tiny_dfine
+    pretrained: false
+  image_size: [160, 160]
+  augment: false
+optimizer:
+  lr: 1.0e-3
+loop:
+  steps: 200
+  batch_size: 16
+  evaluate_every: 50
+checkpoint:
+  every: 50
+runtime:
+  device: cpu
+  workers: 0

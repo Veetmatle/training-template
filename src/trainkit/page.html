@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>$title</title>
+<style>
+:root {
+  color-scheme: light;
+  --table: #d9e2e6;
+  --edge: #b3c2ca;
+  --sheet: #ffffff;
+  --ink: #17233b;
+  --faded: #4f5f76;
+  --red: #b8132f;
+  --red-tint: #f9d5da;
+  --blue: #1443a0;
+  --blue-tint: #cfdffa;
+  --reading: Charter, "Bitstream Charter", "Sitka Text", Cambria, "Noto Serif", serif;
+}
+* { box-sizing: border-box; margin: 0; }
+body {
+  background: var(--table);
+  color: var(--ink);
+  font: 1rem/1.5 Seravek, "Gill Sans Nova", Ubuntu, Calibri, "Source Sans 3", "Noto Sans", sans-serif;
+  padding: clamp(1.25rem, 4vw, 3.5rem);
+}
+main { max-width: 84rem; margin-inline: auto; }
+h1 { font-size: clamp(1.7rem, 3.5vw, 2.6rem); line-height: 1.15; font-weight: 600; max-width: 26ch; overflow-wrap: anywhere; }
+.lead { color: var(--faded); max-width: 64ch; margin-block: 0.75rem 2rem; font-size: 1.1rem; }
+del { color: var(--red); background: var(--red-tint); text-decoration-thickness: 2px; }
+ins { color: var(--blue); background: var(--blue-tint); text-decoration: none; }
+.scores { overflow-x: auto; margin-bottom: 2.5rem; }
+table { border-collapse: collapse; font-variant-numeric: tabular-nums; white-space: nowrap; }
+th, td { padding: 0.4rem 1.2rem 0.4rem 0; text-align: right; font-weight: 400; }
+th { color: var(--faded); }
+th:first-child { text-align: left; color: var(--ink); font-weight: 600; }
+tr + tr > * { border-top: 1px solid var(--edge); }
+article {
+  display: grid;
+  gap: 1rem 2.5rem;
+  align-items: start;
+  padding-block: 1.75rem;
+  border-top: 1px solid var(--edge);
+}
+article h2 { grid-column: 1 / -1; font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
+svg { display: block; width: 100%; height: auto; max-height: 85vh; background: var(--sheet); }
+rect { fill: none; stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.expected rect { stroke: var(--blue); }
+.expected text { fill: var(--blue); }
+.found rect { stroke: var(--red); }
+.found text { fill: var(--red); }
+svg text { font-weight: 600; paint-order: stroke; stroke: var(--sheet); stroke-width: 0.25em; }
+.readings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1.25rem 2rem; }
+@media (min-width: 52rem) { article:has(.sheet) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+h3 { font-size: 0.95rem; font-weight: 600; overflow-wrap: anywhere; }
+h3 small { font-size: inherit; font-weight: 400; color: var(--faded); white-space: nowrap; }
+section p { font: 1.2rem/1.6 var(--reading); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 72ch; }
+.drop {
+  display: grid;
+  place-content: center;
+  gap: 0.25rem;
+  min-height: 12rem;
+  margin-top: 1.5rem;
+  padding: 2rem;
+  text-align: center;
+  background: var(--sheet);
+  cursor: pointer;
+}
+.drop strong { font-size: 1.35rem; font-weight: 600; }
+.drop span { color: var(--faded); }
+.drop input { position: absolute; opacity: 0; pointer-events: none; }
+.drop:hover, .drop.over { outline: 3px solid var(--blue); }
+.drop:focus-within { outline: 3px solid var(--ink); }
+[role="status"] { min-height: 1.5rem; margin-block: 1rem; }
+</style>
+</head>
+<body>
+<main>
+<h1>$title</h1>
+$body
+</main>
+</body>
+</html>

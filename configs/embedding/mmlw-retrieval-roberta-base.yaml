@@ -1,0 +1,16 @@
+name: embedding_mmlw_retrieval_roberta_base
+task:
+  name: embedding
+  data:
+    root: data/pairs
+  model:
+    checkpoint: sdadas/mmlw-retrieval-roberta-base
+    query_prompt: "zapytanie: "
+    document_prompt: ""
+optimizer:
+  lr: 2.0e-5
+schedule:
+  warmup: 0.1
+loop:
+  epochs: 3
+  batch_size: 32

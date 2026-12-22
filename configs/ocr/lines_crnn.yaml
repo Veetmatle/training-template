@@ -1,0 +1,14 @@
+name: ocr_lines_crnn
+task:
+  name: ocr_lines
+  data:
+    root: data/lines
+  model:
+    name: crnn
+  height: 32
+optimizer:
+  lr: 5.0e-4
+  weight_decay: 0
+loop:
+  epochs: 72
+  batch_size: 256

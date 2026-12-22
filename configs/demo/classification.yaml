@@ -1,0 +1,19 @@
+name: demo_classification
+task:
+  name: classification
+  data:
+    root: data/demo/classification
+  classes: [circle, square, triangle]
+  model:
+    checkpoint: test_resnet
+    pretrained: false
+optimizer:
+  lr: 3.0e-3
+loop:
+  steps: 200
+  evaluate_every: 50
+checkpoint:
+  every: 50
+runtime:
+  device: cpu
+  workers: 0

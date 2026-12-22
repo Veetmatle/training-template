@@ -1,0 +1,22 @@
+name: demo_ocr_lines
+task:
+  name: ocr_lines
+  data:
+    root: data/demo/ocr_lines
+  model:
+    name: crnn
+    channels: 16
+    hidden: 96
+  height: 32
+  augment: 0
+optimizer:
+  lr: 3.0e-3
+loop:
+  steps: 750
+  evaluate_every: 250
+  log_every: 50
+checkpoint:
+  every: 100
+runtime:
+  device: cpu
+  workers: 0

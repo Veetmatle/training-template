@@ -1,0 +1,16 @@
+name: embedding_multilingual_e5_small
+task:
+  name: embedding
+  data:
+    root: data/pairs
+  model:
+    checkpoint: intfloat/multilingual-e5-small
+    query_prompt: "query: "
+    document_prompt: "passage: "
+optimizer:
+  lr: 2.0e-5
+schedule:
+  warmup: 0.1
+loop:
+  epochs: 3
+  batch_size: 64

@@ -1,0 +1,43 @@
+<label class="drop">
+<input type="file" accept="image/*" multiple>
+<strong>Drop an image here</strong>
+<span>or click to choose one, or paste it</span>
+</label>
+<p role="status"></p>
+<div id="results"></div>
+<script type="module">
+const drop = document.querySelector(".drop");
+const input = drop.querySelector("input");
+const status = document.querySelector("[role=status]");
+const results = document.querySelector("#results");
+
+async function read(files) {
+  for (const file of files) {
+    status.textContent = "Reading " + file.name;
+    try {
+      const response = await fetch("/?name=" + encodeURIComponent(file.name), { method: "POST", body: file });
+      const answer = await response.text();
+      status.textContent = response.ok ? "" : answer;
+      if (response.ok) results.insertAdjacentHTML("afterbegin", answer);
+    } catch {
+      status.textContent = "The demo no longer answers: start it again in the terminal";
+    }
+  }
+}
+
+input.addEventListener("change", async () => {
+  await read([...input.files]);
+  input.value = "";
+});
+document.addEventListener("paste", (event) => read([...event.clipboardData.files]));
+document.addEventListener("dragover", (event) => {
+  event.preventDefault();
+  drop.classList.add("over");
+});
+document.addEventListener("dragleave", () => drop.classList.remove("over"));
+document.addEventListener("drop", (event) => {
+  event.preventDefault();
+  drop.classList.remove("over");
+  read([...event.dataTransfer.files]);
+});
+</script>

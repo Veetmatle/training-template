@@ -1,0 +1,27 @@
+{
+  "model_type": "d_fine",
+  "d_model": 64,
+  "encoder_hidden_dim": 64,
+  "encoder_in_channels": [64, 128, 256],
+  "encoder_ffn_dim": 128,
+  "encoder_attention_heads": 4,
+  "decoder_in_channels": [64, 64, 64],
+  "decoder_ffn_dim": 128,
+  "decoder_attention_heads": 4,
+  "decoder_layers": 3,
+  "num_queries": 30,
+  "num_denoising": 30,
+  "backbone_config": {
+    "model_type": "hgnet_v2",
+    "stem_channels": [3, 16, 16],
+    "stage_in_channels": [16, 32, 64, 128],
+    "stage_mid_channels": [16, 32, 48, 64],
+    "stage_out_channels": [32, 64, 128, 256],
+    "stage_num_blocks": [1, 1, 1, 1],
+    "stage_numb_of_layers": [2, 2, 2, 2],
+    "embedding_size": 16,
+    "hidden_sizes": [32, 64, 128, 256],
+    "depths": [1, 1, 1, 1],
+    "out_features": ["stage2", "stage3", "stage4"]
+  }
+}

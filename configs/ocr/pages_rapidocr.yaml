@@ -1,0 +1,9 @@
+name: ocr_pages_rapidocr
+task:
+  name: ocr_pages
+  data:
+    root: data/pages
+  model:
+    name: rapidocr
+loop:
+  batch_size: 4

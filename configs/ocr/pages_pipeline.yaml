@@ -1,0 +1,11 @@
+name: ocr_pages_pipeline
+task:
+  name: ocr_pages
+  data:
+    root: data/pages
+  model:
+    name: pipeline
+    detector: PaddlePaddle/PP-OCRv6_medium_det_safetensors
+    recognizer: PaddlePaddle/latin_PP-OCRv5_mobile_rec_safetensors
+loop:
+  batch_size: 4

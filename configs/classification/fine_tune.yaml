@@ -1,0 +1,14 @@
+name: classification_fine_tune
+task:
+  name: classification
+  data:
+    root: data/images
+  classes: [invoice, receipt, letter]
+  model:
+    checkpoint: convnext_tiny.fb_in22k_ft_in1k
+optimizer:
+  lr: 5.0e-4
+  weight_decay: 1.0e-8
+loop:
+  epochs: 30
+  batch_size: 64

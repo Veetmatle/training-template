@@ -1,0 +1,17 @@
+name: ocr_lines_svtr
+task:
+  name: ocr_lines
+  data:
+    root: data/lines
+  model:
+    name: svtr
+    size: base
+  height: 32
+optimizer:
+  lr: 1.625e-4
+  weight_decay: 0.05
+schedule:
+  warmup: 0.075
+loop:
+  epochs: 20
+  batch_size: 256

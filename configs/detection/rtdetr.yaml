@@ -1,0 +1,19 @@
+name: detection_rtdetr
+task:
+  name: detection
+  data:
+    root: data/objects
+  classes: [signature, stamp]
+  model:
+    checkpoint: PekingU/rtdetr_v2_r18vd
+  backbone_lr_scale: 1
+optimizer:
+  lr: 1.0e-4
+  weight_decay: 1.0e-4
+schedule:
+  final_ratio: 1
+loop:
+  epochs: 120
+  batch_size: 16
+  clip_norm: 0.1
+  ema_decay: 0.9999

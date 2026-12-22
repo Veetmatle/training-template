@@ -1,0 +1,22 @@
+name: detection_tables
+
+task:
+  name: detection
+  data:
+    root: data/pages
+  classes: [table]
+  model:
+    checkpoint: docling-project/docling-layout-heron
+
+optimizer:
+  lr: 1.0e-4
+  weight_decay: 1.0e-4
+
+schedule:
+  final_ratio: 1
+
+loop:
+  epochs: 30
+  batch_size: 16
+  clip_norm: 0.1
+  ema_decay: 0.9999

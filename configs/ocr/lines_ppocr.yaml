@@ -1,0 +1,15 @@
+name: ocr_lines_ppocr
+task:
+  name: ocr_lines
+  data:
+    root: data/lines
+  model:
+    name: ppocr
+    checkpoint: PaddlePaddle/latin_PP-OCRv5_mobile_rec_safetensors
+optimizer:
+  lr: 1.0e-4
+schedule:
+  warmup: 0.05
+loop:
+  epochs: 20
+  batch_size: 128
